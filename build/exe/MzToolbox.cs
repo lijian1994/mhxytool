@@ -227,6 +227,49 @@ namespace MzToolbox
             catch (UnauthorizedAccessException) { }
         }
 
+        // 内置 OCR：页面从 https://mztool.local/ocr/<file> 取引擎/模型，
+        // 这里从 exe 嵌入资源直接回字节，全程不落盘、不联网。
+        // 资源名与 make_exe.py 的 OCR_RESOURCES 对应。
+        internal static byte[] ReadOcrResource(string file)
+        {
+            string res;
+            switch (file)
+            {
+                case "tesseract.min.js":                res = "ocr_tesseract.js"; break;
+                case "worker.min.js":                   res = "ocr_worker.js"; break;
+                case "tesseract-core-simd-lstm.wasm.js": res = "ocr_core.wasm.js"; break;
+                case "chi_sim.traineddata.gz":          res = "ocr_chi_sim.gz"; break;
+                default:
+                    // r178 全量版 RapidOCR：资源名 = "rp_" + web相对路径(/ / . -> _)，与 make_exe.py 一致
+                    if (!file.StartsWith("rp_", StringComparison.Ordinal) &&
+                        (file.StartsWith("ocr-") || file.StartsWith("detection.") || file.StartsWith("recognition.") ||
+                         file.StartsWith("classification.") || file.StartsWith("ort-wasm") || file.StartsWith("onnx.") ||
+                         file.StartsWith("opencv.") || file.StartsWith("models/") || file.StartsWith("paddle/")))
+                        res = RapidResourceName(file);
+                    else
+                        return null;
+                    break;
+            }
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(res))
+                {
+                    if (s == null) return null;
+                    byte[] buf = new byte[s.Length];
+                    int off = 0;
+                    while (off < buf.Length) off += s.Read(buf, off, buf.Length - off);
+                    return buf;
+                }
+            }
+            catch { return null; }
+        }
+
+        // 与 make_exe.py rapid_resources() 反向对应：web 路径 -> 嵌入资源名
+        internal static string RapidResourceName(string webPath)
+        {
+            return "rp_" + webPath.Replace("/", "__").Replace(".", "_");
+        }
+
         private static bool SameBytes(string path, byte[] buf)
         {
             try
@@ -345,6 +388,8 @@ namespace MzToolbox
         internal static int Run(string[] args, ref Mutex appMutex)
         {
             bool selftest = false;
+            bool ocrcheck = false;
+            bool rulecheck = false;
             string jsonOut = null;
             string shot = null;
             string shotTab = null;
@@ -354,6 +399,8 @@ namespace MzToolbox
             {
                 string a = args[i];
                 if (a == "--selftest") { selftest = true; jsonOut = Next(args, ref i); }
+                else if (a == "--ocrcheck") { selftest = true; ocrcheck = true; jsonOut = Next(args, ref i); }
+                else if (a == "--rulecheck") { selftest = true; rulecheck = true; jsonOut = Next(args, ref i); }
                 else if (a == "--shot") { shot = Next(args, ref i); }
                 else if (a == "--tab") { shotTab = Next(args, ref i); }
                 else if (a == "--scroll") { shotScroll = Next(args, ref i); }
@@ -374,7 +421,7 @@ namespace MzToolbox
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            MainForm frm = new MainForm(selftest, jsonOut, shot, debugPort, shotTab, shotScroll);
+            MainForm frm = new MainForm(selftest, ocrcheck, rulecheck, jsonOut, shot, debugPort, shotTab, shotScroll);
             Application.Run(frm);
             return frm.ExitCode;
         }
@@ -476,12 +523,84 @@ namespace MzToolbox
 })();
 ";
 
+        // r179 规则自检：只在独立 MZ_HOME 里放一条过期在售，等宿主 60 秒定时补算回报。
+        private const string RuleCheckJs = @"
+(function(){
+  try{
+    if(!localStorage.getItem('mz3:cbg')){
+      localStorage.setItem('mz3:cbg', JSON.stringify({v:3, at:Date.now(), data:{
+        listings:[{id:'cbg_rulecheck', kind:'coin', name:'规则自检币', listedAt:'2020-01-01',
+          listedDays:14, status:'listed', listPrice:100, cost:0, accountId:'rulecheck'}],
+        seq:2, rules:{}}
+      }));
+    }
+  }catch(e){}
+})();
+";
+
+        // r177 内置 OCR 自检：在真实 WebView2 里验证 /ocr/* 拦截 + tesseract worker 能离线跑起来。
+        // 全部走同源 /ocr/，外部 CDN 一个都不碰；结果走 OC| 前缀回传。
+        private const string OcrCheckJs = @"
+(function(){
+  if (!window.chrome || !chrome.webview) return;
+  function send(o){ try { chrome.webview.postMessage('OC|' + JSON.stringify(o)); } catch(_){} }
+  async function run(){
+    var out = { ok:true, origin:location.origin, assets:{}, worker:'', recognize:'', error:'' };
+    try {
+      // 只校验状态与字节数，不解码二进制（wasm/onnx 用 TextDecoder 会极慢）
+      var files = [
+        ['ocr-engine.js', 20000],
+        ['detection.worker.js', 300000],
+        ['ort-wasm.wasm', 20000000],
+        ['models/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx', 4000000],
+        ['models/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer.onnx', 10000000],
+        ['models/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_infer.onnx', 500000],
+        ['paddle/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer/ppocr_keys_v1.txt', 20000]
+      ];
+      for (var i=0;i<files.length;i++){
+        var name=files[i][0], min=files[i][1];
+        try {
+          var r = await fetch('https://' + location.host + '/ocr/' + name, {cache:'no-store'});
+          var b = await r.arrayBuffer();
+          out.assets[name] = { status:r.status, size:b.byteLength, ok:(r.status===200 && b.byteLength>=min) };
+          if (!out.assets[name].ok) out.ok=false;
+        } catch(e){ out.assets[name]={ok:false,error:String(e)}; out.ok=false; }
+      }
+      // 等页面脚本把 getOcrWorker 挂到 window（document-created 注入可能早于页面脚本）
+      for (var k=0; k<60 && typeof window.getOcrWorker !== 'function'; k++) await new Promise(function(r){setTimeout(r,500);});
+      if (typeof window.getOcrWorker !== 'function') throw new Error('getOcrWorker 未就绪');
+      try {
+        var w = await window.getOcrWorker();
+        out.worker = w ? (w._rapid ? 'rapid-full' : 'tesseract-fallback') : 'null';
+        if (!w) out.ok=false;
+        else {
+          var cv=document.createElement('canvas'); cv.width=320; cv.height=80;
+          var g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,320,80);
+          g.fillStyle='#000'; g.font='28px sans-serif'; g.fillText('1234567890',10,50);
+          var rr = await w.recognize(cv.toDataURL('image/png'));
+          out.recognize = ((rr && rr.data && rr.data.text)||'').trim();
+          if (!rr || !rr.data) out.ok=false;
+          if (out.worker !== 'rapid-full') out.ok=false;   // r178 必须是全量 RapidOCR，不能降级到 tesseract
+        }
+      } catch(e){ out.error='worker: '+String(e && e.message || e); out.ok=false; }
+    } catch(e){ out.error=String(e && e.message || e); out.ok=false; }
+    send(out);
+  }
+  if (document.readyState === 'complete') setTimeout(run, 600);
+  else addEventListener('load', function(){ setTimeout(run, 600); });
+})();
+";
+
         private WebView2 web;
         private Label splash;
         private NotifyIcon tray;
         private bool webBuilt;
         private bool exiting;
         private readonly bool selftest;
+        private readonly bool ocrcheck;
+        private readonly bool rulecheck;
+        private int ruleAcks;
+        private int ruleLogs;
         private readonly string jsonPath;
         private readonly string shotPath;
         private readonly string shotTab;
@@ -492,9 +611,11 @@ namespace MzToolbox
 
         public int ExitCode { get; set; }
 
-        public MainForm(bool selftest, string jsonPath, string shotPath, int debugPort, string shotTab, string shotScroll)
+        public MainForm(bool selftest, bool ocrcheck, bool rulecheck, string jsonPath, string shotPath, int debugPort, string shotTab, string shotScroll)
         {
             this.selftest = selftest;
+            this.ocrcheck = ocrcheck;
+            this.rulecheck = rulecheck;
             this.jsonPath = jsonPath;
             this.shotPath = shotPath;
             this.shotTab = shotTab;
@@ -502,18 +623,31 @@ namespace MzToolbox
             this.debugPort = debugPort;
 
             Text = Boot.AppTitle;
-            StartPosition = FormStartPosition.CenterScreen;
+            if (selftest)
+            {
+                // 自检跑在后台：移出屏幕、透明、不进任务栏、不抢焦点。
+                // WebView2 仍拿到真实句柄，NavigationCompleted / CapturePreview 都照常工作。
+                StartPosition = FormStartPosition.Manual;
+                Location = new Point(-32000, -32000);
+                ShowInTaskbar = false;
+                Opacity = 0;
+            }
+            else
+            {
+                StartPosition = FormStartPosition.CenterScreen;
+            }
             AutoScaleMode = AutoScaleMode.Dpi;
             BackColor = Color.White;
             Icon = LoadAppIcon();
             DoubleBuffered = true;
 
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(1400, (int)(wa.Width * 0.94)), Math.Min(900, (int)(wa.Height * 0.94)));
+            // r199：窗口加宽，配合页面 .wrap 1800px，让体活统计 16 列表不再靠左右滚动
+            ClientSize = new Size(Math.Min(1900, (int)(wa.Width * 0.96)), Math.Min(900, (int)(wa.Height * 0.94)));
             MinimumSize = new Size(980, 620);
 
             Boot.Mark("form: ctor start");
-            ShowSplash();
+            if (!selftest) ShowSplash();   // 自检无需启动画面
             if (!selftest) SetupTray();
 
             Load += OnLoadedForm;
@@ -589,8 +723,13 @@ namespace MzToolbox
                             byte[] page = Boot.PageBytes();
                             if (page != null)
                             {
+                                // r178 全量版 RapidOCR 用 threaded ONNX wasm，必须 crossOriginIsolated=true，
+                                // 因此主文档要带 COOP/COEP 头（同源 + require-corp），否则 SharedArrayBuffer 不可用。
+                                string htmlHeaders = "Content-Type: text/html; charset=utf-8\r\n" +
+                                    "Cross-Origin-Opener-Policy: same-origin\r\n" +
+                                    "Cross-Origin-Embedder-Policy: unsafe-none";
                                 args.Response = env.CreateWebResourceResponse(
-                                    new MemoryStream(page, false), 200, "OK", "Content-Type: text/html; charset=utf-8");
+                                    new MemoryStream(page, false), 200, "OK", htmlHeaders);
                                 return;
                             }
                         }
@@ -612,6 +751,29 @@ namespace MzToolbox
                             }
                             catch { }
                         }
+                        // 内置 OCR 资源：tesseract 引擎/worker/core/简体中文训练数据全从 exe 嵌入资源回。
+                        // 不设 Content-Encoding: gzip —— tesseract 传了 gzip:true 自己解压，
+                        // 若 Chromium 再解一层会导致二次解压失败。
+                        if (path.StartsWith("/ocr/", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string file = path.Substring("/ocr/".Length);
+                            byte[] ocr = Boot.ReadOcrResource(file);
+                            if (ocr != null)
+                            {
+                                string ct = "application/octet-stream";
+                                if (file.EndsWith(".wasm", StringComparison.OrdinalIgnoreCase))
+                                    ct = "application/wasm";
+                                else if (file.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+                                    ct = "text/javascript; charset=utf-8";
+                                else if (file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                                    ct = "text/plain; charset=utf-8";
+                                string ocrHeaders = "Content-Type: " + ct + "\r\n" +
+                                    "Cross-Origin-Resource-Policy: cross-origin";
+                                args.Response = env.CreateWebResourceResponse(
+                                    new MemoryStream(ocr, false), 200, "OK", ocrHeaders);
+                                return;
+                            }
+                        }
                         args.Response = env.CreateWebResourceResponse(
                             new MemoryStream(new byte[0], false), 404, "Not Found", "Content-Type: text/plain");
                     }
@@ -622,11 +784,13 @@ namespace MzToolbox
                 core.WebMessageReceived += OnWebMessage;
                 core.NavigationCompleted += OnNavigationCompleted;
 
-                if (selftest) await core.AddScriptToExecuteOnDocumentCreatedAsync(SelftestJs);
+                if (selftest) await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    ocrcheck ? OcrCheckJs : (rulecheck ? RuleCheckJs : SelftestJs));
 
                 core.Navigate("https://" + Boot.HostName + "/index.html");
                 Boot.Mark("webview: navigate called");
                 webBuilt = true;
+                if (!ocrcheck) StartRuleTimer();   // r179：开着不切页也每 60 秒补算一次
             }
             catch (Exception ex)
             {
@@ -675,11 +839,30 @@ namespace MzToolbox
             string msg = null;
             try { msg = e.TryGetWebMessageAsString(); } catch { }
             if (msg == null) return;
-            if (msg.StartsWith("ST|")) result.TrySetResult(msg);
-            else if (msg.StartsWith("SD|")) HandleScheduledAction(msg);
-            else if (msg.StartsWith("TB|save|")) SaveTaskBoard(msg.Substring(8), false);
-            else if (msg.StartsWith("TBA|save|")) SaveTaskBoard(msg.Substring(9), true);
-            else if (msg.StartsWith("LG|save|")) SaveLedgerFile(msg.Substring(8));
+            /* 前缀分派集中在这里；新增桥消息只改这一处 switch。 */
+            string prefix = PrefixOf(msg);
+            switch (prefix)
+            {
+                case "ST|":     result.TrySetResult(msg); break;
+                case "OC|":     result.TrySetResult(msg); break;
+                case "SD|":     HandleScheduledAction(msg); break;
+                case "RM|":     HandleRuleMessage(msg); break;
+                case "TB|save|":  SaveTaskBoard(msg.Substring(8), false); break;
+                case "TBA|save|": SaveTaskBoard(msg.Substring(9), true); break;
+                case "LG|save|":  SaveLedgerFile(msg.Substring(8)); break;
+                default: break;
+            }
+        }
+
+        /* 按已知前缀长度倒序匹配，避免 "TB|save|" 被 "TB|" 抢先命中。 */
+        private static readonly string[] MsgPrefixes = {
+            "TBA|save|", "TB|save|", "LG|save|", "SD|", "RM|", "ST|", "OC|"
+        };
+        private static string PrefixOf(string msg)
+        {
+            for (int i = 0; i < MsgPrefixes.Length; i++)
+                if (msg.StartsWith(MsgPrefixes[i], StringComparison.Ordinal)) return MsgPrefixes[i];
+            return "";
         }
 
         // 页面「定时关机」发来的动作：SD|<pc|game|cancel|monitor>|<force 0/1>
@@ -745,6 +928,8 @@ namespace MzToolbox
         private long scheduleDeadline;
         private string scheduleAction = "pc";
         private bool scheduleForce;
+        /* r179 阶段四：规则补算定时器（60 秒），缩到托盘也继续走 */
+        private System.Threading.Timer ruleTimer;
 
         // 计时放在宿主里：页面缩到托盘会被销毁，但这里的 Timer 照样走
         private void StartSchedule(long deadlineMs, string action, bool force)
@@ -771,7 +956,7 @@ namespace MzToolbox
             if (notify) NotifyPage("SDOK|已停止");
         }
 
-        private void ScheduleTick(object sender, EventArgs e)
+        private async void ScheduleTick(object sender, EventArgs e)
         {
             if (scheduleDeadline <= 0) return;
             if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < scheduleDeadline) return;
@@ -785,6 +970,15 @@ namespace MzToolbox
             NotifyTray(action == "pc" ? "时间到：正在关机" : "时间到：正在关闭游戏");
             if (action == "pc")
             {
+                // r194：关机前先让页面把「在线计时」这一轮结算成一条记录（结束时间=关机时刻）。
+                // 即使页面缩到托盘被挂起，CoreWebView2 仍可执行脚本；关机命令本身有 10 秒缓冲。
+                try
+                {
+                    if (web != null && web.CoreWebView2 != null)
+                        await web.CoreWebView2.ExecuteScriptAsync(
+                            "(function(){try{return window.MZTimerSettleOnShutdown?window.MZTimerSettleOnShutdown():'none'}catch(e){return 'err:'+e}})()");
+                }
+                catch { }
                 RunShutdown(true, force);
                 NotifyPage("SDOK|关机命令已发出（10 秒后关机）");
             }
@@ -847,6 +1041,70 @@ namespace MzToolbox
         private void NotifyPage(string text)
         {
             try { if (web != null && web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(text); }
+            catch { }
+        }
+
+        /* r179 阶段四：页面重算后回报 RM|LOG|明细|条数|新增数，只写日志，不弹窗不抢焦点 */
+        private void HandleRuleMessage(string msg)
+        {
+            string[] f = msg.Split('|');
+            if (f.Length < 2) return;
+            if (f[1] == "ACK")
+            {
+                ruleAcks++;
+                Boot.Mark("rules: ack " + (f.Length > 2 ? f[2] : "") + " count=" + (f.Length > 3 ? f[3] : "?"));
+                return;
+            }
+            if (f[1] != "LOG" || f.Length < 5) return;
+            ruleLogs++;
+
+            string dir = Boot.RootDir;
+            if (string.IsNullOrEmpty(dir)) return;
+            string path = Path.Combine(dir, "reminders.log");
+            string added = f[4] == "0" ? "" : "，新增 " + f[4];
+            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") +
+                "  该上号 " + f[3] + "  (" + f[2] + added + ")";
+            try
+            {
+                File.AppendAllText(path, line + Environment.NewLine, new UTF8Encoding(false));
+            }
+            catch { }
+            try
+            {
+                var fi = new FileInfo(path);
+                if (fi.Exists && fi.Length > 524288)
+                {
+                    string text = File.ReadAllText(path, Encoding.UTF8);
+                    File.WriteAllText(path, text.Substring(Math.Max(0, text.Length - 262144)), new UTF8Encoding(false));
+                }
+            }
+            catch { }
+            Boot.Mark("rules: log " + f[2] + " count=" + f[3]);
+        }
+
+        private void StartRuleTimer()
+        {
+            if (ruleTimer != null) return;
+            ruleTimer = new System.Threading.Timer(delegate(object state)
+            {
+                PostUi(delegate
+                {
+                    try
+                    {
+                        if (web != null && web.CoreWebView2 != null)
+                            web.CoreWebView2.PostWebMessageAsString("RM|CHECK");
+                    }
+                    catch { }
+                });
+            }, null, 60000, 60000);
+            Boot.Mark("rules: timer armed 60s");
+        }
+
+        private void StopRuleTimer()
+        {
+            System.Threading.Timer t = ruleTimer;
+            ruleTimer = null;
+            try { if (t != null) { t.Change(Timeout.Infinite, Timeout.Infinite); t.Dispose(); } }
             catch { }
         }
 
@@ -924,12 +1182,116 @@ namespace MzToolbox
                 splash = null;
             }
 
+            if (ocrcheck) { await RunOcrCheck(e); return; }
+            if (rulecheck)
+            {
+                // 宿主启动时可能先收到 about:blank 的 NavigationCompleted，要等真正的本地页面。
+                string source = "";
+                try { source = web.CoreWebView2.Source; } catch { }
+                if (source.IndexOf(Boot.HostName, StringComparison.OrdinalIgnoreCase) < 0) return;
+                await RunRuleCheck(e); return;
+            }
             if (selftest) { await RunSelftest(e); return; }
             if (!e.IsSuccess)
             {
                 MessageBox.Show(this, "页面加载失败：" + e.WebErrorStatus,
                     Boot.AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private async Task RunOcrCheck(CoreWebView2NavigationCompletedEventArgs nav)
+        {
+            if (handled) return;
+            handled = true;
+            string payload = null;
+            if (nav.IsSuccess)
+            {
+                // r178 全量版 RapidOCR 首次加载 21MB wasm + 3 个 ONNX 模型，给足 180 秒
+                await Task.WhenAny(result.Task, Task.Delay(180000));
+                if (result.Task.Status == TaskStatus.RanToCompletion) payload = result.Task.Result;
+            }
+            string json;
+            if (payload != null && payload.StartsWith("OC|"))
+            {
+                json = payload.Substring(3);
+                if (json.StartsWith("{") && json.EndsWith("}")) ExitCode = 0;
+                else { ExitCode = 1; json = "{\"ok\":false,\"error\":\"bad json\"}"; }
+            }
+            else
+            {
+                ExitCode = 1;
+                json = "{\"ok\":false,\"error\":" + Quote(nav.IsSuccess ? "timeout: OCR 自检 60 秒没回报" : ("navigation:" + nav.WebErrorStatus)) + "}";
+            }
+            if (jsonPath != null) WriteFile(jsonPath, json + "\n");
+            Close();
+        }
+
+        /* r179 规则补算自检：独立 MZ_HOME + --rulecheck，等 68 秒看宿主定时器是否补算并落 reminders.log */
+        private async Task RunRuleCheck(CoreWebView2NavigationCompletedEventArgs nav)
+        {
+            if (handled) return;
+            handled = true;
+            string seedResult = "";
+            if (nav.IsSuccess)
+            {
+                // 页面已就绪后再塞一条过期在售；早期注入脚本在 about:blank 阶段 localStorage 可能不可用。
+                seedResult = await web.ExecuteScriptAsync(@"(function(){
+  try{
+    if(!localStorage.getItem('mz3:cbg')){
+      localStorage.setItem('mz3:cbg', JSON.stringify({v:3, at:Date.now(), data:{
+        listings:[{id:'cbg_rulecheck', kind:'coin', name:'规则自检币', listedAt:'2020-01-01',
+          listedDays:14, status:'listed', listPrice:100, cost:0, accountId:'rulecheck'}],
+        seq:2, rules:{}}
+      }));
+    }
+    return localStorage.getItem('mz3:cbg') ? 'set' : 'empty';
+  }catch(e){ return 'ERR:' + String(e); }
+})()");
+                Boot.Mark("rules: seed=" + seedResult);
+                if (Environment.GetEnvironmentVariable("MZ_RULECHECK_FAST") == "1")
+                {
+                    await Task.Delay(500);
+                    NotifyPage("RM|CHECK");
+                    await Task.Delay(3000);
+                }
+                else await Task.Delay(68000);
+            }
+
+            string logPath = string.IsNullOrEmpty(Boot.RootDir) ? "" : Path.Combine(Boot.RootDir, "reminders.log");
+            string lastLine = "";
+            try
+            {
+                if (File.Exists(logPath))
+                {
+                    string[] lines = File.ReadAllLines(logPath, Encoding.UTF8);
+                    if (lines.Length > 0) lastLine = lines[lines.Length - 1];
+                }
+            }
+            catch { }
+
+            string summary = "";
+            string seed = "";
+            try
+            {
+                summary = await web.ExecuteScriptAsync("(function(){try{return JSON.stringify(MZRules.summary())}catch(e){return String(e)}})()");
+                seed = await web.ExecuteScriptAsync("(function(){try{return localStorage.getItem('mz3:cbg')?'1':'0'}catch(e){return 'err'}})()");
+            }
+            catch { }
+
+            bool ok = nav.IsSuccess && !string.IsNullOrEmpty(logPath) && ruleAcks > 0 && ruleLogs > 0 && lastLine.IndexOf("该上号") >= 0;
+            string json = "{\"ok\":" + (ok ? "true" : "false") +
+                ",\"nav\":" + (nav.IsSuccess ? "true" : "false") +
+                ",\"timer\":" + (ruleTimer != null ? "true" : "false") +
+                ",\"acks\":" + ruleAcks +
+                ",\"logs\":" + ruleLogs +
+                ",\"seedResult\":" + Quote(seedResult) +
+                ",\"seed\":" + Quote(seed) +
+                ",\"summary\":" + Quote(summary) +
+                ",\"log\":" + (File.Exists(logPath) ? "true" : "false") +
+                ",\"last\":" + Quote(lastLine) + "}\n";
+            if (jsonPath != null) WriteFile(jsonPath, json);
+            ExitCode = ok ? 0 : 1;
+            Close();
         }
 
         private async Task RunSelftest(CoreWebView2NavigationCompletedEventArgs nav)
@@ -956,17 +1318,22 @@ namespace MzToolbox
                 else problems.Add("payload-short:" + payload);
             }
 
-            string[] expectTabs = { "daomai", "shouyi", "quiz", "renwu", "jiadian", "jzb", "baoshi", "paoshang", "ledger", "task", "about" };
+            string[] expectTabs = MzTabs.EXPECT;  /* 由 build.py 从 mz_core.js 的 MZ.TAB_IDS 注入 */
             string[] gotTabs = tabs.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (gotTabs.Length != expectTabs.Length) problems.Add("页签数量 " + gotTabs.Length + " != 11");
+            /* 页签会按上次打开的页签动态重排，只校验集合，不校验顺序 */
+            if (gotTabs.Length != expectTabs.Length) problems.Add("页签数量 " + gotTabs.Length + " != " + expectTabs.Length);
             else
             {
-                for (int i = 0; i < expectTabs.Length; i++)
-                    if (gotTabs[i] != expectTabs[i]) problems.Add("页签顺序 #" + (i + 1) + " = " + gotTabs[i] + "（应为 " + expectTabs[i] + "）");
+                var expectSet = new HashSet<string>(expectTabs);
+                var gotSet = new HashSet<string>(gotTabs);
+                foreach (string t in expectTabs)
+                    if (!gotSet.Contains(t)) problems.Add("缺少页签 " + t);
+                foreach (string t in gotTabs)
+                    if (!expectSet.Contains(t)) problems.Add("多余页签 " + t);
             }
 
             string[] gotSecs = secs.Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-            if (gotSecs.Length != 11) problems.Add("section 数量 " + gotSecs.Length + " != 11");
+            if (gotSecs.Length != expectTabs.Length) problems.Add("section 数量 " + gotSecs.Length + " != " + expectTabs.Length);
             if (origin != "https://" + Boot.HostName) problems.Add("origin=" + origin);
             if (!System.Text.RegularExpressions.Regex.IsMatch(ver, @"^V\d+\.\d+ · r\d+\s*$")) problems.Add("版本号异常: " + ver);
             if (ls != "1") problems.Add("localStorage 不可写");
@@ -975,7 +1342,7 @@ namespace MzToolbox
             if (errs.Length > 0) problems.Add("JS 异常: " + errs);
 
             string[] rowList = rows.Split(new string[] { " ;; " }, StringSplitOptions.RemoveEmptyEntries);
-            if (rowList.Length != 11) problems.Add("逐页签结果 " + rowList.Length + " 条 != 12");
+            if (rowList.Length != expectTabs.Length) problems.Add("逐页签结果 " + rowList.Length + " 条 != " + expectTabs.Length);
             foreach (string row in rowList)
             {
                 string[] p = row.Split(':');
@@ -991,6 +1358,7 @@ namespace MzToolbox
             int cardCount, cgCount;
             if (!int.TryParse(cards, out cardCount) || cardCount < 8) problems.Add(".pc 卡片数=" + cards);
             if (!int.TryParse(cg, out cgCount) || cgCount < 4) problems.Add(".cg 卡片数=" + cg);
+            if (ruleTimer == null) problems.Add("规则补算定时器未启动");
 
             if (problems.Count == 0 && shotPath != null)
             {
@@ -1035,6 +1403,7 @@ namespace MzToolbox
             sb.Append("  \"ok\": ").Append(problems.Count == 0 ? "true" : "false").Append(",\n");
             sb.Append("  \"origin\": ").Append(Quote(origin)).Append(",\n");
             sb.Append("  \"version\": ").Append(Quote(ver)).Append(",\n");
+            sb.Append("  \"ruleTimer\": ").Append(ruleTimer != null ? "true" : "false").Append(",\n");
             sb.Append("  \"tabs\": ").Append(Quote(tabs)).Append(",\n");
             sb.Append("  \"sections\": ").Append(Quote(secs)).Append(",\n");
             sb.Append("  \"userData\": ").Append(Quote(Boot.DataDir)).Append(",\n");
@@ -1131,7 +1500,7 @@ namespace MzToolbox
         private void OnResizeForm(object sender, EventArgs e)
         {
             Boot.Mark("form: resize " + WindowState);
-            if (WindowState == FormWindowState.Minimized && tray != null) HideToTray();
+            // 点「-」最小化：保留在任务栏，不缩到托盘。缩托盘只由点「X」触发（见 OnClosing）。
         }
 
         // 缩到托盘只隐藏，不拆 WebView2：常驻两百多 MB 换恢复时秒开，比每次重建更划算
@@ -1176,11 +1545,21 @@ namespace MzToolbox
 
         private void OnClosing(object sender, FormClosingEventArgs e)
         {
+            // 点「X」= 缩到托盘，不退出；真正退出只走托盘菜单的「退出」(exiting=true)。
+            // selftest 模式必须真退出，否则自检进程关不掉。
+            if (!selftest && !exiting && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                WindowState = FormWindowState.Minimized;
+                HideToTray();
+                return;
+            }
             if (!selftest)
             {
                 try { SaveBounds(); } catch { }
             }
             try { if (scheduleTimer != null) { scheduleTimer.Stop(); scheduleTimer.Dispose(); scheduleTimer = null; } } catch { }
+            StopRuleTimer();
             try { if (tray != null) { tray.Visible = false; tray.Dispose(); tray = null; } } catch { }
             try { if (web != null) web.Dispose(); } catch { }
         }

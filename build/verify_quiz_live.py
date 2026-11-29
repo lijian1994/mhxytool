@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WS = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from edge_guard import kill_stale, kill_tree
+from vh import VHarness
 
 try:
     import ctypes
@@ -164,7 +165,7 @@ JS = """
       return r;
     };
     toggleAuto();
-    out.auto_on = !!AUTO_TIMER;
+    out.auto_on = !!MZ.state.AUTO_TIMER;
     const sleep = function(ms){ return new Promise(function(r){ setTimeout(r, ms); }); };
     for(let k = 0; k < imgs.length; k++){
       FRAME = k;
@@ -173,7 +174,7 @@ JS = """
         answer: (document.getElementById('shot_answer').textContent || '').replace(/\\s+/g, ' ').trim() });
     }
     stopAuto(true);
-    out.auto_after_stop = !!AUTO_TIMER;
+    out.auto_after_stop = !!MZ.state.AUTO_TIMER;
   }catch(e){
     out.ok = false; out.err = String(e && e.message || e);
   }
@@ -202,24 +203,13 @@ def main():
     kill_stale(verbose=False)
 
     port = 9360
-    p = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                          "--noerrdialogs", "--disable-crash-reporter", "--disable-breakpad",
-                          f"--remote-debugging-port={port}", f"--user-data-dir={PROF}",
-                          "--window-size=1300,900", "about:blank"],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    vh = VHarness(port_web=web_port, port_cdp=9360, profile=PROF, directory=WS)
     try:
-        time.sleep(3.0)
-        c = CDP(port)
-        c.send("Page.enable"); c.send("Runtime.enable")
-        c.send("Emulation.setDeviceMetricsOverride",
-               {"width": 1300, "height": 900, "deviceScaleFactor": 1, "mobile": False})
-        c.send("Page.navigate", {"url": url})
+        c = vh.open(rel, ready=3.0, wait=3.5)
         time.sleep(3.5)
         res = c.ev(JS % (json.dumps(NAMES), SEQ_DIR))
     finally:
-        kill_tree(p.pid)
-        kill_stale(verbose=False)
-        httpd.shutdown()
+        vh.close()
 
     if not isinstance(res, dict) or not res.get("ok"):
         print("!! 测试异常:", json.dumps(res, ensure_ascii=False))
@@ -228,30 +218,20 @@ def main():
     bad = []
     print("自动识别已启动:", res.get("auto_on"), "· 停止后:", res.get("auto_after_stop"))
     for item in res.get("timeline", []):
-        name = item["name"]
-        ans = item["answer"]
-        want = EXPECT.get(name, "")
+        name = item["name"]; ans = item["answer"]; want = EXPECT.get(name, "")
         ok = want and want in ans
         print("  %-18s %-5s %s" % (name, "ok" if ok else "!! CHECK", ans[:70]))
-        if not ok:
-            bad.append(name)
-
-    # 每张图只应识别一次（不重复空转）
+        if not ok: bad.append(name)
     counts = {}
-    for it in res.get("per", []):
-        counts[it["name"]] = counts.get(it["name"], 0) + 1
+    for it in res.get("per", []): counts[it["name"]] = counts.get(it["name"], 0) + 1
     dup = {k: v for k, v in counts.items() if v > 1}
     if dup:
-        print("  !! 重复识别:", dup)
-        bad.append("dup")
-
+        print("  !! 重复识别:", dup); bad.append("dup")
     if not res.get("auto_on") or res.get("auto_after_stop"):
-        print("  !! 自动识别开关状态异常")
-        bad.append("toggle")
-
+        print("  !! 自动识别开关状态异常"); bad.append("toggle")
     print("bad:", bad if bad else "无")
     return 0 if not bad else 1
 
-
 if __name__ == "__main__":
     sys.exit(main())
+

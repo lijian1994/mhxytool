@@ -56,6 +56,20 @@ for k in LIFE:
     # official.json 里的 req 是接口的 req_bg（每级 5×等级，单级门槛），跟「总帮贡」不是一回事，别拿来当总需求。
 
 tpl = open(os.path.join(BASE, "build", "template2.html"), encoding="utf-8").read()
+# 阶段四：MZ 命名空间骨架（唯一容器：CONFIG/tabs/state/rules），必须最先注入
+mz_core = open(os.path.join(BASE, "build", "mz_core.js"), encoding="utf-8").read()
+tpl = tpl.replace("{{MZ_CORE}}", mz_core)
+# 阶段一：IndexedDB 镜像层（独立文件，UI 零改动）
+idb_layer = open(os.path.join(BASE, "build", "idb.js"), encoding="utf-8").read()
+tpl = tpl.replace("{{IDB_LAYER}}", idb_layer)
+# 阶段二：藏宝阁倒卖面板 + 待办卡片（独立文件，UI 风格随 template）
+cbg_layer = open(os.path.join(BASE, "build", "cbg.js"), encoding="utf-8").read()
+tpl = tpl.replace("{{CBG_LAYER}}", cbg_layer)
+todo_layer = open(os.path.join(BASE, "build", "todos.js"), encoding="utf-8").read()
+tpl = tpl.replace("{{TODO_LAYER}}", todo_layer)
+# 阶段四：C# 60s 补算桥 + reminders 日志 + 侧栏角标（UI 风格不变）
+rules_layer = open(os.path.join(BASE, "build", "rules.js"), encoding="utf-8").read()
+tpl = tpl.replace("{{RULES_LAYER}}", rules_layer)
 tpl = tpl.replace("{{EXP}}", json.dumps(exp, separators=(",", ":")))
 tpl = tpl.replace("{{XIULIAN}}", json.dumps(xiu, separators=(",", ":")))
 tpl = tpl.replace("{{SHIMEN}}", json.dumps(shi, separators=(",", ":")))
