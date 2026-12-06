@@ -6373,9 +6373,14 @@ window.SYPages = (function(){
     var rem;
     try{ rem=JSON.parse(json); }catch(e){ stat('对方数据格式错误'); return; }
     if(!rem||!rem.domains){ stat('对方数据不是同步文件'); return; }
-    var rLast=Number(rem.lastWriteAt)||0, lLast=Number(snapshot().lastWriteAt)||0;
-    /* 方向锁：本地 >= 对方一律拒绝，防回档 */
-    if(lLast>=rLast){ stat('已拒绝：本地不比对方旧（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'），无需拉取'); return; }
+    var rLast=Number(rem.lastWriteAt)||0, snapLocal=snapshot(), lLast=Number(snapLocal.lastWriteAt)||0;
+    /* r216：全新机器（没有任何角色资产）视为空盘——migrate 写的 meta 带启动时间戳，
+       会让 lLast 虚高被误判成「本地更新」，导致首次初始化拉取被方向锁拒绝。
+       空盘无条件放行，让对方数据能全量并进来；一旦有角色就恢复正常方向锁。 */
+    var la=(snapLocal.domains.assets||{}).chars;
+    var fresh=!Array.isArray(la)||la.length===0;
+    /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘除外） */
+    if(!fresh && lLast>=rLast){ stat('已拒绝：本地不比对方旧（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'），无需拉取'); return; }
     var tombs=rem.domains.tombstones||{};
     applying=true;
     try{
@@ -6392,7 +6397,9 @@ window.SYPages = (function(){
     }finally{ applying=false; }
     try{ tombstone(); }catch(e){}
     stat('拉取完成，已合并（对方 '+fmt(rLast)+'）；页面即将刷新…');
-    scheduleSave();
+    /* r216：这里必须立即落盘，不能用 2 秒 debounce——下面 1.2 秒就 reload，
+       定时器会被清掉，导致本机 mz3-sync.json 仍是拉取前的旧数据，对方反向拉取时拿不到。 */
+    if(typeof flushNow==='function') flushNow(); else scheduleSave();
     setTimeout(function(){ location.reload(); },1200);
   }
   function onHost(d){
