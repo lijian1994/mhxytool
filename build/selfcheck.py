@@ -588,6 +588,41 @@ def main():
               and r.get("freshLegacy") and r.get("nonFreshKept") and r.get("typesMerged")
               and r.get("repairOnce"), r)
 
+        # 8e) r220：同一轮跨机各自结算 —— 随机 id 与稳定 id 按业务键并成一条，不出现两行
+        r = t.ev(r"""(function(){
+          var S=window.__mzSync; if(!S||!S.unionBiz||!S.bizKey) return {loaded:false};
+          /* 本机旧版随机 id 的一条 + 对方新版稳定 id 的一条，起点与角色集合相同 */
+          var locRow={id:'led_1712345678901_123',roundId:'sy_1000_1a2b',start:1000,end:2000,at:2000,
+            segments:[{charId:'c2'},{charId:'c1'}],hours:2,netYuan:10};
+          var remRow={id:'led_1000_k3f9z',roundId:'sy_1000_k3f9z',start:1000,end:9000,at:9000,
+            segments:[{charId:'c1'},{charId:'c2'}],hours:3,netYuan:15};
+          var rows=S.unionBiz([remRow],[locRow]);
+          /* 不同一轮（起点不同）必须保留两条 */
+          var other={id:'led_2000_zzz',start:2000,end:9999,at:9999,segments:[{charId:'c1'}]};
+          var rows2=S.unionBiz([remRow,other],[locRow]);
+          /* 点卡账：同一轮同一号各扣一次，取小时大的；不同号各自保留 */
+          var locCard={id:'s_sy_1000_1a2b_c1',charId:'c1',at:'2026-12-06',hours:2,roundId:'sy_1000_1a2b',source:'auto'};
+          var remCard={id:'s_sy_1000_k3f9z_c1',charId:'c1',at:'2026-12-06',hours:3,roundId:'sy_1000_k3f9z',source:'auto'};
+          var remCard2={id:'s_sy_1000_k3f9z_c2',charId:'c2',at:'2026-12-06',hours:3,roundId:'sy_1000_k3f9z',source:'auto'};
+          var mergedCard=S.mergeOne('sessions',[locCard],[remCard,remCard2]);
+          var sameKey=S.bizKey(locRow)===S.bizKey(remRow);
+          /* 经 syPages 合并走一遍 */
+          var ls={pages:[{id:'p1',sessions:[],ledger:[locRow]}],activeId:'p1'};
+          var rs={pages:[{id:'p1',sessions:[],ledger:[remRow]}],activeId:'p1',migrated:true};
+          var msp=S.mergeOne('syPages',ls,rs);
+          return {loaded:true, sameKey:sameKey,
+            oneRow:rows.length===1, rowNewest:rows.length===1&&rows[0].end===9000,
+            otherKept:rows2.length===2,
+            cardOne:mergedCard.length===2,
+            cardMax:mergedCard.filter(function(x){return x.charId==='c1';})[0].hours===3,
+            ledgerOne:msp.pages[0].ledger.length===1,
+            ledgerNewest:msp.pages[0].ledger.length===1&&msp.pages[0].ledger[0].end===9000};
+        })()""")
+        check("同步 r220：同一轮跨机随机/稳定 id 按业务键并成一条、取新取大、不同轮保留",
+              r and r.get("loaded") and r.get("sameKey") and r.get("oneRow")
+              and r.get("rowNewest") and r.get("otherKept") and r.get("cardOne")
+              and r.get("cardMax") and r.get("ledgerOne") and r.get("ledgerNewest"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

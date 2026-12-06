@@ -733,7 +733,9 @@ window.MZPoints = (function(){
   function addSession(charId, at, hours, meta){
     if(!acctOfChar(charId) || !(Number(hours) > 0)) return false;
     var a = all('sessions');
-    var rec = { id:uid('s'), charId:charId, at:at || todayStr(),
+    /* r220：自动结算的点卡记录用 roundId+charId 做稳定 id，跨机同一轮同一号只算一条。 */
+    var sid = (meta && meta.roundId) ? ('s_' + meta.roundId + '_' + charId) : uid('s');
+    var rec = { id:sid, charId:charId, at:at || todayStr(),
       hours:Number(hours), source:'manual' };
     /* 自动结算带 roundId/source 标记，供幂等检查与在线记录来源列使用 */
     if(meta && meta.source) rec.source = meta.source;
@@ -799,7 +801,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r219</div>
+        <div class="ver">V5.4 · r220</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -6351,6 +6353,43 @@ window.SYPages = (function(){
     });
     return out;
   }
+  /* r220：业务键去重。同一轮挂机在两台机器各自结算会生成不同 id（旧版随机 / 新版稳定），
+     按「起点 + 参与角色」认成同一轮，只留一条，避免台账/轮次/点卡出现两行。
+     起点取 start；点卡记录没有 start 时从 roundId "sy_<start>_<suffix>" 里取。 */
+  function bizStart(x){
+    if(!x||typeof x!=='object') return 0;
+    if(Number(x.start)>0) return Number(x.start);
+    var m=/^sy_(\d+)_/.exec(String(x.roundId||x.id||''));
+    return m?Number(m[1]):0;
+  }
+  function bizChars(x){
+    var out=[];
+    (x&&Array.isArray(x.segments)?x.segments:[]).forEach(function(g){
+      if(g&&g.charId) out.push(String(g.charId));
+    });
+    if(!out.length&&x&&x.charId) out.push(String(x.charId));
+    return out.sort().join(',');
+  }
+  function bizKey(x){
+    var st=bizStart(x);
+    return st ? (st+'|'+bizChars(x)) : '';
+  }
+  function bizTime(x){
+    if(!x||typeof x!=='object') return 0;
+    return Number(x.at||x.end||x.updated||x.ts)||0;
+  }
+  function unionBiz(base,extra,timeFn){
+    var merged=unionById(base||[],extra||[]), map={}, out=[];
+    var tm=timeFn||bizTime;
+    merged.forEach(function(r){
+      var k=bizKey(r);
+      if(!k){ out.push(r); return; }
+      if(!(k in map)){ map[k]=out.length; out.push(r); return; }
+      var i=map[k], prev=out[i];
+      if(tm(r)>tm(prev)) out[i]=r;   /* 同一轮取结算更晚/时长更大的那条 */
+    });
+    return out;
+  }
   /* 对象域里指定的数组字段按 id 并集；其余标量字段取对方（对方整体更新）。 */
   function mergeObjectArrays(local,remote,keys){
     var o={};
@@ -6411,7 +6450,10 @@ window.SYPages = (function(){
         var l=byId[p.id]; if(!l) return p;
         var q={}; Object.keys(p).forEach(function(k){ q[k]=p[k]; });
         ['sessions','ledger','roundAlchemy'].forEach(function(k){
-          q[k]=unionById(Array.isArray(p[k])?p[k]:[],Array.isArray(l[k])?l[k]:[]);
+          /* r220：同一轮跨机结算只留一条。台账行 at/end 都是毫秒，按 bizTime 取新的；
+             点卡时长取更大（对方跑得更久，小时数更全）。 */
+          q[k]=unionBiz(Array.isArray(p[k])?p[k]:[],Array.isArray(l[k])?l[k]:[],
+                        k==='sessions'?function(x){return Number(x&&x.hours)||0;}:null);
         });
         return q;
       });
@@ -6439,7 +6481,12 @@ window.SYPages = (function(){
       if(((local&&local.seq)||0)>(o.seq||0)) o.seq=local.seq;
       return o;
     }
-    if(Array.isArray(remote)&&Array.isArray(local)) return unionById(remote,local);  /* quotes/topups/calibs/sessions/types */
+    if(name==='sessions'){
+      /* r220：点卡账同一轮同一号跨机各扣一次 → 按业务键并成一条，取小时大的（更全）。
+         老记录的 roundId 也是 sy_<start>_<suffix>，能被 bizStart 识别。 */
+      return unionBiz(remote,local,function(x){return Number(x&&x.hours)||0;});
+    }
+    if(Array.isArray(remote)&&Array.isArray(local)) return unionById(remote,local);  /* quotes/topups/calibs/types */
     return remote;
   }
   /* r218：识别「上次拉取只进了一半」的残缺盘——有角色但 syPages 还是空默认页，
@@ -6612,6 +6659,7 @@ window.SYPages = (function(){
   }
   window.__mzSync={ snapshot:snapshot, applyPull:applyPull, mergeOne:mergeOne,
                     applyTombstones:applyTombstones, unionById:unionById, stat:stat,
+                    unionBiz:unionBiz, bizKey:bizKey,
                     applyLegacy:applyLegacy, needsRepair:needsRepair,
                     flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
@@ -8750,6 +8798,17 @@ function syAfterSwitch(){
   }
   /* r208 一轮结算：每个号按各自 start~end 算时长；点卡 = Σ各号时长×0.6，体力 = Σ各号时长。
      此刻把金价、单价、收益冻结成行，之后改价不影响历史。 */
+  /* r220：稳定轮次键。同一轮挂机 = 相同起点 + 相同参与角色集合，
+     两台机器各自结算都会得到同一个 id，同步合并时认成一条，不会变两行。 */
+  function hashKey(s){
+    var h = 5381;
+    for(var i = 0; i < s.length; i++) h = (((h << 5) + h) + s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  function roundKey(segs, start){
+    var ids = (segs || []).map(function(g){ return String(g && g.charId || ''); }).sort().join(',');
+    return String(start) + '_' + hashKey(ids);
+  }
   function freeze(p, end){
     const now = (Number(end) > 0) ? Number(end) : Date.now();
     const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : [];
@@ -8795,9 +8854,12 @@ function syAfterSwitch(){
       return { charId: g.charId, name: g.name, hours: g.hours,
                cost: r2((g.hours || 0) * COST_PER_CHAR_HOUR) };
     });
+    /* r220：稳定 id —— 起点+角色集合决定，跨机同一批挂机得到同一个 id。
+       旧版随机 id 的历史记录仍按业务键在同步合并时去重（见 __mzSync）。 */
+    const rk = roundKey(segs, start);
     const row = {
-      id: 'led_' + Date.now() + '_' + Math.floor(Math.random()*1000),
-      roundId: 'sy_' + Date.now() + '_' + Math.floor(Math.random()*1000),
+      id: 'led_' + rk,
+      roundId: 'sy_' + rk,
       start: start, end: now, at: now, hours: h, chars: chars,
       personHours: personHours, segments: segs, charCosts: charCosts,
       serverId: p.serverId || '', serverName: p.serverName || '默认',
@@ -8817,7 +8879,6 @@ function syAfterSwitch(){
       grossYuan: grossYuan, netYuan: netYuan,
       note: gp.fallback ? '回退全局金价' : ''
     };
-    row.roundId = 'sy_' + start + '_' + row.id.slice(-4);
     const rec = { id: row.roundId, start: start, end: now, hours: h,
                   chars: chars, personHours: personHours, segments: segs, cost: ptCost };
     return { row: row, rec: rec };
