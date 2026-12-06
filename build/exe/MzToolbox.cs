@@ -915,6 +915,11 @@ namespace MzToolbox
         private long scheduleDeadline;
         private string scheduleAction = "pc";
         private bool scheduleForce;
+        /* r215：结算提前 30 秒触发，真正动作时刻不变——给 mz3-sync.json 落盘留足缓冲。
+           宁可少算这 30 秒时长，也不能让数据留在内存里随断电丢失。 */
+        private const long SETTLE_LEAD_MS = 30000;
+        private bool settleFired;        // 本轮排程是否已结算过，防重复
+        private volatile bool scheduleAborted;  // 结算后到动作时刻之间被用户点「停止」
         /* r179 阶段四：规则补算定时器（60 秒），缩到托盘也继续走 */
         private System.Threading.Timer ruleTimer;
 
@@ -924,6 +929,8 @@ namespace MzToolbox
             scheduleDeadline = deadlineMs;
             scheduleAction = action;
             scheduleForce = force;
+            settleFired = false;
+            scheduleAborted = false;
             if (scheduleTimer == null)
             {
                 scheduleTimer = new System.Windows.Forms.Timer();
@@ -938,6 +945,8 @@ namespace MzToolbox
         {
             if (scheduleTimer != null) scheduleTimer.Stop();
             scheduleDeadline = 0;
+            settleFired = false;
+            scheduleAborted = true;             // 让已结算、等待关机窗口的排程不再动作
             RunShutdown(false, false);          // 顺手取消已经排进系统的那 10 秒关机
             Boot.Mark("schedule: aborted");
             if (notify) NotifyPage("SDOK|已停止");
@@ -945,28 +954,37 @@ namespace MzToolbox
 
         private async void ScheduleTick(object sender, EventArgs e)
         {
-            if (scheduleDeadline <= 0) return;
-            if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < scheduleDeadline) return;
+            if (scheduleDeadline <= 0 || settleFired) return;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            /* r215：提前 30 秒结算落盘。真正动作时刻仍是 scheduleDeadline，
+               把 30 秒补进关机延迟 / 关游戏等待，用户感知的关机时间不变。 */
+            if (now < scheduleDeadline - SETTLE_LEAD_MS) return;
 
+            settleFired = true;
+            long waitMs = Math.Max(0, scheduleDeadline - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             string action = scheduleAction;
             bool force = scheduleForce;
             if (scheduleTimer != null) scheduleTimer.Stop();
-            scheduleDeadline = 0;
-            Boot.Mark("schedule: FIRE " + action);
+            Boot.Mark("schedule: SETTLE " + action + " (lead 30s, wait " + waitMs + "ms)");
 
-            NotifyTray(action == "pc" ? "时间到：正在关机" : "时间到：正在关闭游戏");
+            NotifyTray("时间到：正在结算并落盘数据（" + Math.Round(waitMs / 1000.0, 0) + " 秒后" +
+                       (action == "pc" ? "关机" : "关闭游戏") + "）");
+            // 结算 + 强制落盘（页面侧 flushNow 不再等 2 秒 debounce），数据先落到 mz3-sync.json
+            await SettleTimersBeforeShutdown();
+            NotifyPage("SDOK|数据已结算落盘，" + Math.Round(waitMs / 1000.0, 0) + " 秒后" +
+                       (action == "pc" ? "关机" : "关闭游戏") + "（这期间点「停止」可取消）");
+
+            if (scheduleAborted) return;
+            if (waitMs > 0) await Task.Delay((int)waitMs);
+            if (scheduleAborted || scheduleDeadline <= 0) return;   // 等待窗口里被取消
+
             if (action == "pc")
             {
-                // r194/r213：关机前先让页面把「在线计时」这一轮结算成一条记录（结束时间=关机时刻）。
-                // 即使页面缩到托盘被挂起，CoreWebView2 仍可执行脚本；关机命令本身有 10 秒缓冲。
-                await SettleTimersBeforeShutdown();
                 RunShutdown(true, force);
                 NotifyPage("SDOK|关机命令已发出（10 秒后关机）");
             }
             else
             {
-                // r213：关游戏同样意味着下线，先走页面同一结算入口，再关进程。
-                await SettleTimersBeforeShutdown();
                 NotifyPage("SDOK|正在关闭游戏…");
                 ThreadPool.QueueUserWorkItem(delegate
                 {

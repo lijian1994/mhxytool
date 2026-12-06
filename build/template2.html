@@ -6469,8 +6469,18 @@ window.SYPages = (function(){
       stat('已下载 mz3-sync.json');
     }
   });
+  /* r215：关机前强制立即落盘——清掉 debounce，不再等 2 秒定时器（页面挂起时节流可能误事）。
+     返回 true 表示已发出写文件消息；宿主收到后会回 SYOK/SYERR。 */
+  function flushNow(){
+    try{
+      if(saveTimer){ clearTimeout(saveTimer); saveTimer=null; }
+      saveNow();
+      return !!host;
+    }catch(e){ stat('强制落盘失败：'+e.message); return false; }
+  }
   window.__mzSync={ snapshot:snapshot, applyPull:applyPull, mergeOne:mergeOne,
-                    applyTombstones:applyTombstones, unionById:unionById, stat:stat };
+                    applyTombstones:applyTombstones, unionById:unionById, stat:stat,
+                    flushNow:flushNow };
 })();
 </script>
 </section>
@@ -8756,6 +8766,11 @@ function syAfterSwitch(){
       SYPages.load().pages.slice().forEach(function(p){
         if(commitPage(p, end)) n++;
       });
+      /* r215：关机/关游戏结算后立即写 mz3-sync.json，不等 2 秒 debounce。
+         宿主在关机命令发出前会等这个落盘确认，确保数据不留在内存里。 */
+      if(n && window.__mzSync && window.__mzSync.flushNow){
+        try{ window.__mzSync.flushNow(); }catch(e){}
+      }
       if(window.__syLedgerPager) window.__syLedgerPager.first();
       if(SYPages.active() && window.syAfterSwitch) syAfterSwitch();
       return n ? 'ok' : 'none';

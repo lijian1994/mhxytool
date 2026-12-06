@@ -507,6 +507,21 @@ def main():
         check("双机同步防回档：本地比对方新时拉取被拒绝（代码层锁方向）",
               r and r.get("rejectOlder"), r)
 
+        # 8b) 关机前强制落盘：flushNow 存在、能立即出快照并清掉 debounce（无宿主时返回 false 且不抛错）
+        r = t.ev(r"""(function(){
+          var S = window.__mzSync; if(!S) return { loaded:false };
+          var hasFlush = typeof S.flushNow === 'function';
+          var before = S.snapshot().lastWriteAt;
+          var ok = false, threw = false;
+          try{ ok = S.flushNow(); }catch(e){ threw = true; }
+          var after = S.snapshot().lastWriteAt;
+          return { loaded:true, hasFlush:hasFlush, threw:threw,
+                   ok:ok, snapOk: typeof after === 'number' && after >= before };
+        })()""")
+        check("关机强制落盘：flushNow 可用且立即出快照不抛错",
+              r and r.get("loaded") and r.get("hasFlush") and not r.get("threw")
+              and r.get("snapOk"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)
