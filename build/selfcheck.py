@@ -522,6 +522,24 @@ def main():
               r and r.get("loaded") and r.get("hasFlush") and not r.get("threw")
               and r.get("snapOk"), r)
 
+        # 8c) 路径容错：填文件夹/exe 自动定位 mz3-sync.json
+        r = t.ev(r"""(function(){
+          var S=window.__mzSync; if(!S||!S.normalizePath) return {loaded:false};
+          var n=S.normalizePath;
+          return { loaded:true,
+            fromExe: n('\\\\192.168.1.5\\共享主机32G\\梦幻西游实用工具箱.exe'),
+            fromDir: n('\\\\192.168.1.5\\共享主机32G'),
+            fromDirSlash: n('\\\\192.168.1.5\\共享主机32G\\'),
+            fromFull: n('\\\\192.168.1.5\\共享主机32G\\mz3-sync.json'),
+            fromQuoted: n('"F:\\共享主机32G"') };
+        })()""")
+        expect = r and r.get("fromExe","").endswith("共享主机32G\\mz3-sync.json") \
+                 and r.get("fromDir","").endswith("共享主机32G\\mz3-sync.json") \
+                 and r.get("fromDirSlash","").endswith("共享主机32G\\mz3-sync.json") \
+                 and r.get("fromFull","").endswith("共享主机32G\\mz3-sync.json") \
+                 and r.get("fromQuoted","").endswith("共享主机32G\\mz3-sync.json")
+        check("路径容错：填 exe 路径/文件夹/带引号均自动定位 mz3-sync.json", expect, r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

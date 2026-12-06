@@ -6220,7 +6220,7 @@ window.SYPages = (function(){
       <input type="text" id="sync_peer_host" placeholder="对方 IP 或机器名（如 192.168.1.5），拉取时自动检测，不通会提示" style="flex:1;min-width:190px">
     </div>
     <div class="row" style="margin-top:7px">
-      <input type="text" id="sync_peer_path" placeholder="对方的 mz3-sync.json 路径（本机路径 / 网络路径均可）" style="flex:1;min-width:240px">
+      <input type="text" id="sync_peer_path" placeholder="对方 exe 所在文件夹（如 \\192.168.1.5\共享主机32G），自动找 mz3-sync.json" style="flex:1;min-width:240px">
       <button class="btn" id="sync_pull">拉取合并</button>
       <button class="btn gray" id="sync_path_save">保存配置</button>
     </div>
@@ -6426,13 +6426,31 @@ window.SYPages = (function(){
   /* UI 绑定 */
   function pathKey(){ return NS+'syncPeerPath'; }
   function hostKey(){ return NS+'syncPeerHost'; }
+  /* r217：配置只需填对方 exe 所在文件夹（或 exe 文件本身），自动定位 mz3-sync.json。
+     mz3-sync.json 固定生成在 exe 同级目录。已填完整文件路径则原样用。 */
+  function normalizeSyncPath(raw){
+    var p=(raw||'').trim();
+    if(!p) return '';
+    // 去掉引号（用户从资源管理器复制路径常带引号）
+    if((p.charAt(0)==='"'&&p.charAt(p.length-1)==='"')||
+       (p.charAt(0)==="'"&&p.charAt(p.length-1)==="'")) p=p.slice(1,-1).trim();
+    // 已经是同步文件本身
+    if(/mz3-sync\.json$/i.test(p)) return p;
+    // 是 exe 文件 → 取所在目录
+    if(/\.exe$/i.test(p)){
+      var i=Math.max(p.lastIndexOf('\\'),p.lastIndexOf('/'));
+      return (i>0?p.slice(0,i):p)+'\\mz3-sync.json';
+    }
+    // 其他一律视为文件夹（含 UNC \\主机\共享），补上文件名
+    return p.replace(/[\\\/]+$/,'')+'\\mz3-sync.json';
+  }
   try{
     var saved=localStorage.getItem(pathKey()); if(saved&&$('sync_peer_path')) $('sync_peer_path').value=saved;
     var savedH=localStorage.getItem(hostKey()); if(savedH&&$('sync_peer_host')) $('sync_peer_host').value=savedH;
   }catch(e){}
   if($('sync_pull')) $('sync_pull').addEventListener('click',function(){
-    var p=($('sync_peer_path').value||'').trim();
-    if(!p){ stat('请先填对方的 mz3-sync.json 路径'); return; }
+    var p=normalizeSyncPath($('sync_peer_path').value);
+    if(!p){ stat('请先填对方 exe 所在文件夹（或 exe 路径），会自动找 mz3-sync.json'); return; }
     if(!host){
       var inp=document.createElement('input'); inp.type='file'; inp.accept='.json';
       inp.onchange=function(){ var f=inp.files&&inp.files[0]; if(!f) return;
@@ -6487,7 +6505,7 @@ window.SYPages = (function(){
   }
   window.__mzSync={ snapshot:snapshot, applyPull:applyPull, mergeOne:mergeOne,
                     applyTombstones:applyTombstones, unionById:unionById, stat:stat,
-                    flushNow:flushNow };
+                    flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
 </script>
 </section>

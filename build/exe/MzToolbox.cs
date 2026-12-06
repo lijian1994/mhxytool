@@ -1089,6 +1089,14 @@ namespace MzToolbox
         {
             path = (path ?? "").Trim();
             if (string.IsNullOrEmpty(path)) { NotifyPage("SYERR|未设置对方同步文件路径"); return; }
+            // r217：容错——传文件夹/exe 路径也能定位到 mz3-sync.json（网页侧已归一化，这里是兜底）
+            if (!path.EndsWith("mz3-sync.json", StringComparison.OrdinalIgnoreCase))
+            {
+                if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    path = Path.Combine(Path.GetDirectoryName(path) ?? "", "mz3-sync.json");
+                else
+                    path = Path.Combine(path.TrimEnd('\\', '/'), "mz3-sync.json");
+            }
 
             string hostName = HostOfPath(path);
             if (!string.IsNullOrEmpty(hostName) && !PeerAlive(hostName))
