@@ -566,6 +566,12 @@ def main():
           try{localStorage.removeItem(key);}catch(e){}
           var tl=[{id:'t1',name:'本地',at:100}], tr=[{id:'t2',name:'对方',at:200}];
           var mt=S.mergeOne('types',tl,tr), tm={}; mt.forEach(function(x){tm[x.id]=1;});
+          var rf='mz3:syncRepairR218';
+          try{localStorage.removeItem(rf);}catch(e){}
+          var fl={domains:{syPages:{pages:[{id:'p0',sessions:[],ledger:[]}]}}};
+          var fr={domains:{syPages:{pages:[{id:'p1',sessions:[{id:'s9'}],ledger:[]}]}}};
+          var rep1=S.needsRepair(fl,fr), rep2=S.needsRepair(fl,fr);
+          try{localStorage.removeItem(rf);}catch(e){}
           return {loaded:true,
             assetRemoteWins:!!am['c1']&&am['c1'].name==='对方号',
             assetLocalKept:!!am['c2'], assetRemoteAdded:!!am['c3'], assetSeqMax:ma.seq===3,
@@ -573,13 +579,14 @@ def main():
             sessionMerged:!!sm['s1']&&!!sm['s2'],
             uiKept:uk===ul&&uk.tabUsage.ledger===9,
             freshLegacy:!!freshLegacy, nonFreshKept:!!nonFreshKept,
-            typesMerged:!!tm['t1']&&!!tm['t2']};
+            typesMerged:!!tm['t1']&&!!tm['t2'], repairOnce:rep1===true&&rep2===false};
         })()""")
         check("同步 r218：assets/syPages/types 并集合并、ui 不覆盖、旧键首次整盘落地",
               r and r.get("loaded") and r.get("assetRemoteWins") and r.get("assetLocalKept")
               and r.get("assetRemoteAdded") and r.get("assetSeqMax") and r.get("pageLocalKept")
               and r.get("pageRemoteAdded") and r.get("sessionMerged") and r.get("uiKept")
-              and r.get("freshLegacy") and r.get("nonFreshKept") and r.get("typesMerged"), r)
+              and r.get("freshLegacy") and r.get("nonFreshKept") and r.get("typesMerged")
+              and r.get("repairOnce"), r)
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")

@@ -6441,6 +6441,18 @@ window.SYPages = (function(){
     if(Array.isArray(remote)&&Array.isArray(local)) return unionById(remote,local);  /* quotes/topups/calibs/sessions/types */
     return remote;
   }
+  /* r218：识别「上次拉取只进了一半」的残缺盘——有角色但 syPages 还是空默认页，
+     对方却有分页/台账。只放行一次，标记后恢复正常方向锁。 */
+  function needsRepair(snapLocal,rem){
+    var lsp=(snapLocal&&snapLocal.domains&&snapLocal.domains.syPages)||{}, rsp=(rem&&rem.domains&&rem.domains.syPages)||{};
+    var lp=Array.isArray(lsp.pages)?lsp.pages:[], rp=Array.isArray(rsp.pages)?rsp.pages:[];
+    var thin=lp.length<=1&&lp.every(function(p){ return !p||!((p.sessions&&p.sessions.length)||(p.ledger&&p.ledger.length)); });
+    var rich=rp.length>lp.length||rp.some(function(p){ return p&&((p.sessions&&p.sessions.length)||(p.ledger&&p.ledger.length)); });
+    if(!thin||!rich) return false;
+    var flag=NS+'syncRepairR218';
+    try{ if(localStorage.getItem(flag)) return false; localStorage.setItem(flag,'1'); return true; }
+    catch(e){ return false; }
+  }
   function applyPull(json){
     var rem;
     try{ rem=JSON.parse(json); }catch(e){ stat('对方数据格式错误'); return; }
@@ -6452,13 +6464,17 @@ window.SYPages = (function(){
        空盘无条件放行，让对方数据能全量并进来；一旦有角色就恢复正常方向锁。 */
     var la=(snapLocal.domains.assets||{}).chars;
     var fresh=!Array.isArray(la)||la.length===0;
-    /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘除外） */
-    if(!fresh && lLast>=rLast){ stat('已拒绝：本地不比对方旧（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'），无需拉取'); return; }
-    var tombs=rem.domains.tombstones||{}, modeText=fresh?'整盘导入':'合并';
+    /* r218 一次性修复：已经拉过残缺数据的机器，角色有了但 syPages 还是迁移出的空默认页，
+       时间戳反而比对方新。只在这种「一眼可判残缺」的状态放行一次整盘导入，修完打标记不再放行。 */
+    var repair=!fresh&&needsRepair(snapLocal,rem);
+    var full=fresh||repair;
+    /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘 / 一次性残缺修复除外） */
+    if(!full && lLast>=rLast){ stat('已拒绝：本地不比对方旧（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'），无需拉取'); return; }
+    var tombs=rem.domains.tombstones||{}, modeText=full?'整盘导入':'合并';
     applying=true;
     try{
-      if(fresh){
-        /* r218：空机器必须整盘接收。原来这里也走 rm>lm 逐域判断，
+      if(full){
+        /* r218：空机器 / 一次性残缺修复必须整盘接收。原来这里也走 rm>lm 逐域判断，
            本机启动迁移写入的 meta/syPages/ui 时间戳比对方新，导致一大半域被跳过。 */
         Object.keys(rem.domains).forEach(function(name){
           if(name==='ui'||name==='_syncIds') return;   /* 界面偏好保留本机 */
@@ -6592,7 +6608,8 @@ window.SYPages = (function(){
   }
   window.__mzSync={ snapshot:snapshot, applyPull:applyPull, mergeOne:mergeOne,
                     applyTombstones:applyTombstones, unionById:unionById, stat:stat,
-                    applyLegacy:applyLegacy, flushNow:flushNow, normalizePath:normalizeSyncPath };
+                    applyLegacy:applyLegacy, needsRepair:needsRepair,
+                    flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
 </script>
 </section>
