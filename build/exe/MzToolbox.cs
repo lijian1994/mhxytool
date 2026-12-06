@@ -1,4 +1,4 @@
-// 梦幻西游实用工具箱 · 桌面宿主（WebView2）
+﻿// 梦幻西游实用工具箱 · 桌面宿主（WebView2）
 // 编译：build\make_exe.py（csc /target:winexe /platform:x64）
 // 说明：页面与 HTML 版逐字节一致；本文件只负责开窗、提供 https 源、解包内嵌资源。
 //
@@ -240,15 +240,8 @@ namespace MzToolbox
                 case "tesseract-core-simd-lstm.wasm.js": res = "ocr_core.wasm.js"; break;
                 case "chi_sim.traineddata.gz":          res = "ocr_chi_sim.gz"; break;
                 default:
-                    // r178 全量版 RapidOCR：资源名 = "rp_" + web相对路径(/ / . -> _)，与 make_exe.py 一致
-                    if (!file.StartsWith("rp_", StringComparison.Ordinal) &&
-                        (file.StartsWith("ocr-") || file.StartsWith("detection.") || file.StartsWith("recognition.") ||
-                         file.StartsWith("classification.") || file.StartsWith("ort-wasm") || file.StartsWith("onnx.") ||
-                         file.StartsWith("opencv.") || file.StartsWith("models/") || file.StartsWith("paddle/")))
-                        res = RapidResourceName(file);
-                    else
-                        return null;
-                    break;
+                    // r209：全量版 RapidOCR 已整体剔除，只认上面 4 个 tesseract 资源
+                    return null;
             }
             try
             {
@@ -262,12 +255,6 @@ namespace MzToolbox
                 }
             }
             catch { return null; }
-        }
-
-        // 与 make_exe.py rapid_resources() 反向对应：web 路径 -> 嵌入资源名
-        internal static string RapidResourceName(string webPath)
-        {
-            return "rp_" + webPath.Replace("/", "__").Replace(".", "_");
         }
 
         private static bool SameBytes(string path, byte[] buf)
@@ -549,13 +536,10 @@ namespace MzToolbox
     try {
       // 只校验状态与字节数，不解码二进制（wasm/onnx 用 TextDecoder 会极慢）
       var files = [
-        ['ocr-engine.js', 20000],
-        ['detection.worker.js', 300000],
-        ['ort-wasm.wasm', 20000000],
-        ['models/PP-OCRv4/det/ch_PP-OCRv4_det_infer.onnx', 4000000],
-        ['models/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer.onnx', 10000000],
-        ['models/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_infer.onnx', 500000],
-        ['paddle/PP-OCRv4/rec/ch_PP-OCRv4_rec_infer/ppocr_keys_v1.txt', 20000]
+        ['tesseract.min.js', 20000],
+        ['worker.min.js', 50000],
+        ['tesseract-core-simd-lstm.wasm.js', 1000000],
+        ['chi_sim.traineddata.gz', 1000000]
       ];
       for (var i=0;i<files.length;i++){
         var name=files[i][0], min=files[i][1];
@@ -571,7 +555,7 @@ namespace MzToolbox
       if (typeof window.getOcrWorker !== 'function') throw new Error('getOcrWorker 未就绪');
       try {
         var w = await window.getOcrWorker();
-        out.worker = w ? (w._rapid ? 'rapid-full' : 'tesseract-fallback') : 'null';
+        out.worker = w ? 'tesseract' : 'null';
         if (!w) out.ok=false;
         else {
           var cv=document.createElement('canvas'); cv.width=320; cv.height=80;
@@ -580,7 +564,6 @@ namespace MzToolbox
           var rr = await w.recognize(cv.toDataURL('image/png'));
           out.recognize = ((rr && rr.data && rr.data.text)||'').trim();
           if (!rr || !rr.data) out.ok=false;
-          if (out.worker !== 'rapid-full') out.ok=false;   // r178 必须是全量 RapidOCR，不能降级到 tesseract
         }
       } catch(e){ out.error='worker: '+String(e && e.message || e); out.ok=false; }
     } catch(e){ out.error=String(e && e.message || e); out.ok=false; }
@@ -723,8 +706,8 @@ namespace MzToolbox
                             byte[] page = Boot.PageBytes();
                             if (page != null)
                             {
-                                // r178 全量版 RapidOCR 用 threaded ONNX wasm，必须 crossOriginIsolated=true，
-                                // 因此主文档要带 COOP/COEP 头（同源 + require-corp），否则 SharedArrayBuffer 不可用。
+                                // 主文档带 COOP/COEP 头：历史上给 threaded wasm 用（RapidOCR 已剔除），
+                                // 现在不依赖 SharedArrayBuffer，但保留头对页面无副作用，别顺手删。
                                 string htmlHeaders = "Content-Type: text/html; charset=utf-8\r\n" +
                                     "Cross-Origin-Opener-Policy: same-origin\r\n" +
                                     "Cross-Origin-Embedder-Policy: unsafe-none";
@@ -970,20 +953,16 @@ namespace MzToolbox
             NotifyTray(action == "pc" ? "时间到：正在关机" : "时间到：正在关闭游戏");
             if (action == "pc")
             {
-                // r194：关机前先让页面把「在线计时」这一轮结算成一条记录（结束时间=关机时刻）。
+                // r194/r213：关机前先让页面把「在线计时」这一轮结算成一条记录（结束时间=关机时刻）。
                 // 即使页面缩到托盘被挂起，CoreWebView2 仍可执行脚本；关机命令本身有 10 秒缓冲。
-                try
-                {
-                    if (web != null && web.CoreWebView2 != null)
-                        await web.CoreWebView2.ExecuteScriptAsync(
-                            "(function(){try{return window.MZTimerSettleOnShutdown?window.MZTimerSettleOnShutdown():'none'}catch(e){return 'err:'+e}})()");
-                }
-                catch { }
+                await SettleTimersBeforeShutdown();
                 RunShutdown(true, force);
                 NotifyPage("SDOK|关机命令已发出（10 秒后关机）");
             }
             else
             {
+                // r213：关游戏同样意味着下线，先走页面同一结算入口，再关进程。
+                await SettleTimersBeforeShutdown();
                 NotifyPage("SDOK|正在关闭游戏…");
                 ThreadPool.QueueUserWorkItem(delegate
                 {
@@ -991,6 +970,19 @@ namespace MzToolbox
                     PostUi(delegate { NotifyPage("SDOK|已关闭游戏（" + n + " 个进程）"); });
                 });
             }
+        }
+
+        /* r213：定时关机 / 定时关游戏共用——到点先让页面结算正在跑的计时轮次。
+           页面缩到托盘被挂起时 CoreWebView2 仍可执行脚本；失败不影响后续关机/关进程。 */
+        private async Task SettleTimersBeforeShutdown()
+        {
+            try
+            {
+                if (web != null && web.CoreWebView2 != null)
+                    await web.CoreWebView2.ExecuteScriptAsync(
+                        "(function(){try{return window.MZTimerSettleOnShutdown?window.MZTimerSettleOnShutdown():'none'}catch(e){return 'err:'+e}})()");
+            }
+            catch { }
         }
 
         private void PostUi(Action action)
@@ -1206,7 +1198,7 @@ namespace MzToolbox
             string payload = null;
             if (nav.IsSuccess)
             {
-                // r178 全量版 RapidOCR 首次加载 21MB wasm + 3 个 ONNX 模型，给足 180 秒
+                // 内置 OCR 首次加载 wasm + 语言包（约 5.7MB），网络盘/冷启动慢，给足 180 秒
                 await Task.WhenAny(result.Task, Task.Delay(180000));
                 if (result.Task.Status == TaskStatus.RanToCompletion) payload = result.Task.Result;
             }

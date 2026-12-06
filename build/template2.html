@@ -730,18 +730,22 @@ window.MZPoints = (function(){
     a.push({ id:uid('c'), accountId:accountId, at:at || todayStr(), points:Number(points) });
     MZ3.write('calibs', a); return true;
   }
-  function addSession(charId, at, hours){
+  function addSession(charId, at, hours, meta){
     if(!acctOfChar(charId) || !(Number(hours) > 0)) return false;
     var a = all('sessions');
-    a.push({ id:uid('s'), charId:charId, at:at || todayStr(),
-      hours:Number(hours), source:'manual' });
+    var rec = { id:uid('s'), charId:charId, at:at || todayStr(),
+      hours:Number(hours), source:'manual' };
+    /* 自动结算带 roundId/source 标记，供幂等检查与在线记录来源列使用 */
+    if(meta && meta.source) rec.source = meta.source;
+    if(meta && meta.roundId) rec.roundId = meta.roundId;
+    a.push(rec);
     MZ3.write('sessions', a); return true;
   }
   function del(d, id){
     var a = all(d).filter(function(x){ return x.id !== id; });
     MZ3.write(d, a);
   }
-  /* 余额 = 最新校准点 + 校准当日及之后的充值×10 − 校准当日及之后的在线小时×6 */
+  /* 余额 = 最新校准点 + 校准当日及之后的充值×10 − 每条在线记录向上取整的小时×6 */
   function balance(accountId){
     if(!accountId) return 0;
     var cs = all('calibs').filter(function(x){ return x.accountId === accountId; })
@@ -753,7 +757,8 @@ window.MZPoints = (function(){
       if(x.accountId === accountId && String(x.at||'') >= baseAt) bal += (Number(x.amount)||0) * 10;
     });
     all('sessions').forEach(function(x){
-      if(acctOfChar(x.charId) === accountId && String(x.at||'') >= baseAt) bal -= (Number(x.hours)||0) * 6;
+      if(acctOfChar(x.charId) === accountId && String(x.at||'') >= baseAt)
+        bal -= Math.ceil((Number(x.hours)||0) * 6);   /* 按秒计时，扣点整点向上取整，不产生小数余额 */
     });
     return bal;
   }
@@ -794,7 +799,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r207</div>
+        <div class="ver">V5.4 · r212</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -2923,6 +2928,33 @@ setTimeout(fitPanel,300);
 #shouyi #sy_timer_start:disabled,#shouyi #sy_timer_end:disabled{opacity:.38;filter:grayscale(.3)}
 /* r200：单价改为只读展示，金色数字 */
 #shouyi .sy-readval{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums;font-size:13px;min-width:52px;text-align:right}
+/* r208：每个号独立开关（替代勾选分段）。r210：每行右侧加 6 列体活/点卡价值，改成网格对齐。
+   r211：活力总价值后插「炼药成本」列，体活总价值改为扣除炼药成本后的净值 */
+#shouyi .sy-cchars{display:flex;flex-direction:column;gap:5px;margin:6px 0 2px}
+#shouyi .sy-chead,#shouyi .sy-crow{display:grid;
+  grid-template-columns:112px 46px 46px 76px 40px repeat(7,minmax(50px,1fr));
+  align-items:center;gap:2px 6px;padding:5px 10px}
+#shouyi .sy-chead{font-size:10.5px;color:var(--dim);line-height:1.18;border-bottom:1px solid var(--line);padding-bottom:4px}
+#shouyi .sy-chead .op{grid-column:span 2;text-align:center}
+#shouyi .sy-chead .r{text-align:right}
+#shouyi .sy-chead i{font-style:normal;opacity:.72}
+#shouyi .sy-crow{border:1px solid var(--line);border-radius:9px;background:#131a2e}
+#shouyi .sy-crow.on{border-color:#6f8ff5;background:#1a2440}
+#shouyi .sy-crow .nm{color:#cfd8f5;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:13px}
+#shouyi .sy-crow .st{font-size:11px;color:var(--dim)}
+#shouyi .sy-crow.on .st{color:#8fe3a6}
+#shouyi .sy-crow .btn{padding:3px 8px;font-size:12px}
+#shouyi .sy-crow .v{font-variant-numeric:tabular-nums;font-size:12px;color:#aab4d4;text-align:right;white-space:nowrap}
+#shouyi .sy-crow .v.w{color:var(--gold)}
+#shouyi .sy-crow .v.tot{color:#e8c37a;font-weight:700}
+#shouyi .sy-crow .v.cost{color:#e08a8a}
+/* r212：本轮配方构成条，混用配方时显示各档次数与加权成本 */
+#shouyi .sy-mbar{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  font-size:11px;color:var(--dim);padding:2px 10px 4px}
+#shouyi .sy-mbar b{color:#e8c37a;font-weight:700;font-variant-numeric:tabular-nums}
+#shouyi .sy-crow.locked .v{color:#8fe3a6}
+#shouyi .sy-crow .sp{flex:1}
 /* r202/r203：本次实时行（动态）与下方固定台账区分；只换底色，不改表格风格 */
 #shouyi .sy-tab tr.live td{background:rgba(232,195,122,.10);color:var(--gold);font-weight:700}
 #shouyi .sy-tab tr.live td.dim{color:var(--dim);font-weight:400}
@@ -2967,14 +2999,14 @@ setTimeout(fitPanel,300);
   </div>
   <div class="sy-chips" id="sy_timer_bar" style="flex-wrap:wrap;align-items:center;gap:8px">
     <span class="lb">在线计时</span>
-    <button class="btn" id="sy_timer_start">开始计时</button>
-    <button class="btn gray" id="sy_timer_end" disabled>结束并记账</button>
+    <button class="btn" id="sy_timer_start">一键全部启动</button>
+    <button class="btn gray" id="sy_timer_end" disabled>全部结束并记账</button>
     <b id="sy_timer_clock" style="color:#e8c37a;font-variant-numeric:tabular-nums;font-size:15px">未开始</b>
     <span class="sp" style="flex:1"></span>
     <button class="btn gray" onclick="syDemo()">填入示例</button>
     <button class="btn gray" onclick="syReset()">清空</button>
   </div>
-  <div class="sy-note" style="margin-top:4px" id="sy_timer_hint">本页点「开始计时」到点「结束并记账」为一轮；按各段在线号数 × 该段时长 × 0.6 元记点卡，中途上下号只需在上方勾一下即自动分段，结算时按实际号·小时累计；②台账冻结一行收益，不按天汇总。各页互不影响；设了定时关机的，到点自动结算所有正在跑的页。</div>
+  <div class="sy-note" style="margin-top:4px" id="sy_timer_hint">每个号一行独立开关：点「上线」开始算这个号，点「下线」定格它的时长，互不影响；「一键全部启动」把所有号一起上线。中途上下号只动各自开关，不再靠勾选分段。全部号下线后点「全部结束并记账」，按每个号各自的在线时长分别算点卡与体力，汇总成下方一行台账。各页互不影响；设了定时关机的，到点自动结算所有正在跑的页。</div>
 </div>
 
 <div class="sy-main">
@@ -2991,12 +3023,12 @@ setTimeout(fitPanel,300);
           <span>三药单价 <b class="sy-readval" id="sy_p3_view">—</b> 万/个</span>
           <span>金创单价 <b class="sy-readval" id="sy_pjc_view">—</b> 万/个</span>
           <span>成功率 <b class="sy-readval" id="sy_rate_view">50.0%</b></span>
-          <span>单次成本 <b class="sy-readval" id="sy_cost_view">0.30</b> 万</span>
+          <span>当前配方成本 <b class="sy-readval" id="sy_cost_view">0.30</b> 万/次</span>
         </div>
         <input type="hidden" id="sy_lv"><input type="hidden" id="sy_cap">
         <input type="hidden" id="sy_p3"><input type="hidden" id="sy_pjc">
         <input type="hidden" id="sy_rate" value="50"><input type="hidden" id="sy_cost" value="0.6">
-        <div class="sy-note" style="margin-top:6px">等级与活力/体力上限取自所选角色（养生/健身分开算），单价取区服物价档案、档案未填时用本页台账最近有效快照价（跳过 0）；成功率只取本轮三药÷次数（没记显示「—」，不回退历史；结算时才冻结）。体活恢复每 5 分钟一次，活力炼药 / 体力卖店分开算。</div>
+        <div class="sy-note" style="margin-top:6px">等级与活力/体力上限取自所选角色（养生/健身分开算），单价取区服物价档案、档案未填时用本页台账最近有效快照价（跳过 0）；成功率只取本轮三药÷次数（没记显示「—」，不回退历史；结算时才冻结）。体活恢复每 5 分钟一次，活力炼药 / 体力卖店分开算。「当前配方成本」是记一笔时用的单价；上方「加权单次成本」按本轮各配方记录实算，混用时两者不同，实时行取后者。</div>
       </div>
       <div class="sy-in" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
         <div class="f"><span class="lbl">次数</span><input id="al_n" type="number" min="1" step="1" placeholder="正整数"><span class="u">次</span></div>
@@ -3247,6 +3279,9 @@ window.SYPages = (function(){
       cost: (o.cost === undefined ? '0.30' : o.cost),
       chars: Number(o.chars) || 1,
       timer: o.timer || null,
+      /* r208：每个号独立计时 [{id,name,start,end}]；start/end 为毫秒时间戳，end=null 表示还在线。
+         旧的 timer(marks 分段) 在首次 paint 时迁移成 charTimers，结束前不断轮次。 */
+      charTimers: Array.isArray(o.charTimers) ? o.charTimers : [],
       sessions: Array.isArray(o.sessions) ? o.sessions : [],
       alchemy: (o.alchemy && typeof o.alchemy === 'object') ? o.alchemy : {months:{}},
       roundAlchemy: Array.isArray(o.roundAlchemy) ? o.roundAlchemy : [],
@@ -3475,6 +3510,7 @@ window.SYPages = (function(){
       + '，成功率 ' + f2(n3 / n * 100) + '%，材料成本 ' + f2(cost) + ' 万，产值 ' + f2(income) + ' 万';
     $('al_n').value = ''; $('al_n3').value = '';
     render();
+    if(window.syInvalidateVals) window.syInvalidateVals();  /* r212：本轮记录变了，实时行立刻按新配方结构重算 */
   }
 
   function escAttr(s){
@@ -3522,6 +3558,16 @@ window.SYPages = (function(){
     function charView(r){
       const segs = Array.isArray(r.segments) ? r.segments : [];
       const one = Number(r.chars) || 1;
+      /* r208：新结构 = 每个号一段，带 name/charId。号数列只显示本轮号数一个数字，
+         每个号的在线起止与时长放进悬停明细，不再拼成 5→4→5 的轨迹。 */
+      if(segs.length && segs.every(function(g){ return g && (g.name !== undefined || g.charId !== undefined); })){
+        const detail = segs.map(function(g){
+          const hh = Math.max(0, (Number(g.to) - Number(g.from)) / 3600000);
+          return (g.name || g.charId || '号') + '  ' + fmtShort(g.from) + '~' + fmtShort(g.to)
+            + '  ' + hh.toFixed(2) + 'h';
+        }).join('\n') + '\n合计 ' + f2(Number(r.personHours) || 0) + ' 号·时';
+        return { text: String(one), detail: detail };
+      }
       if(segs.length < 2) return { text: String(one), detail: '在线号数 ' + one + '（单段）' };
       const seq = segs.map(function(g){ return Number(g.chars) || 0; });
       const varied = seq.some(function(c){ return c !== seq[0]; });
@@ -3692,6 +3738,7 @@ window.SYPages = (function(){
     if(!b) return;
     setMethod(b.getAttribute('data-m'), true);
     render();
+    if(window.syInvalidateVals) window.syInvalidateVals();  /* r212：切配方立即重算，不滞后 */
   });
   /* ① 里改单价，② 的收益立刻跟着重算（原来只刷新 ③，表要等下次记一笔才动） */
   ['sy_p3','sy_pjc'].forEach(function(id){
@@ -5185,6 +5232,17 @@ window.SYPages = (function(){
   $('lg_expense_amount').addEventListener('input', pointsPreview);
   const accEl = $('lg_account_pick');
   if(accEl) accEl.addEventListener('change', function(){ fillBuyCharPick(); pointsPreview(); });
+  /* r213：账号→角色是单向联动；这里补反向——选角色自动带出所属账号。
+     JS 直接赋值不派发 change，避免账号框反过来重刷角色列表把当前选中项清掉。 */
+  const buyCharEl = $('lg_buy_char_pick');
+  if(buyCharEl) buyCharEl.addEventListener('change', function(){
+    const cid = buyCharEl.value; if(!cid) return;
+    const d = assetsOf();
+    const ch = d.chars.find(function(c){ return c.id === cid; });
+    const aid = ch && ch.accountId;
+    if(accEl && aid && d.accounts.some(function(a){ return a.id === aid; })) accEl.value = aid;
+    pointsPreview();
+  });
   $('lg_export').addEventListener('click', exportJson);
   $('lg_import').addEventListener('click', function(){ $('lg_file').click(); });
   $('lg_file').addEventListener('change', function(){
@@ -6378,8 +6436,8 @@ function calcGemW(){
 
 /* ===== 截图搜题（r45 重写） =====
    选窗口 → 在画面上拖框选题目区 → 截屏 → 灰度/反色/放大 → OCR → 题库匹配 → 直接给答案（有选项时给「选 X」）
-   引擎：r178 起全量版 RapidOCR(PP-OCRv4 + ONNX Runtime wasm，约 50MB)，内置到 exe：走同源 /ocr/*（零联网零落盘），
-   宿主拦截该路径从嵌入资源回字节 + COOP/COEP 头。万一 RapidOCR 失败再降级到内置的 tesseract.js + 三个 CDN。 */
+   引擎：tesseract.js（内置到 exe 走同源 /ocr/* 零联网零落盘，缺失才降级三个 CDN）。
+   r209：全量版 RapidOCR(PP-OCRv4 + ONNX) 已整体剔除，不再作为兜底，也不再占 exe 体积。 */
 let SHOT_STREAM = null, SHOT_VIDEO = null;
 MZ.state.SEL = null;
 /* 只有点过「重选区域」才允许在预览画面上拖框，避免误点把框改小 */
@@ -6460,44 +6518,6 @@ function loadScriptAny(urls){
   });
 }
 
-/* r178 全量版 RapidOCR 适配器：把 PP-OCRv4 引擎包成 tesseract 风格的 {recognize,setParameters}，
-   这样上层 ocrPass 不用改调用方式。recognize(dataUrl) -> {data:{text,confidence}}。 */
-let RAPID_ENGINE = null, RAPID_MODULE = null;
-async function loadRapidOCR(){
-  const url = location.protocol + '//' + location.host + '/ocr/ocr-engine.js';
-  if(!RAPID_MODULE) RAPID_MODULE = await import(/* webpackIgnore: true */ url);
-  const Cls = RAPID_MODULE.R;
-  if(!Cls) throw new Error('RapidOCR 引擎导出缺失');
-  const eng = new Cls({ lang: 'ch', version: 'PP-OCRv4', modelType: 'mobile' });
-  await eng.initialize();
-  RAPID_ENGINE = eng;
-  return {
-    _rapid: true,
-    setParameters: function(){ return Promise.resolve(); },   /* PSM 参数 tesseract 专有，RapidOCR 忽略 */
-    recognize: function(dataUrl){
-      return new Promise(function(res, rej){
-        const img = new Image();
-        img.onload = function(){
-          const cv = document.createElement('canvas');
-          cv.width = img.naturalWidth; cv.height = img.naturalHeight;
-          const g = cv.getContext('2d');
-          g.drawImage(img, 0, 0);
-          const d = g.getImageData(0, 0, cv.width, cv.height);
-          eng.process(d.data, cv.width, cv.height).then(function(list){
-            let text = '', conf = 0, n = 0;
-            (list || []).forEach(function(it){
-              if(it && it.text){ text += (text ? '\n' : '') + it.text; conf += (it.confidence || 0); n++; }
-            });
-            res({ data: { text: text, confidence: n ? conf / n : 0 } });
-          }, rej);
-        };
-        img.onerror = function(){ rej(new Error('RapidOCR 图像解码失败')); };
-        img.src = dataUrl;
-      });
-    }
-  };
-}
-
 async function getOcrWorker(){
   if(OCR_WORKER) return OCR_WORKER;
   if(OCR_PROMISE) return OCR_PROMISE;
@@ -6522,14 +6542,6 @@ async function getOcrWorker(){
         return w;
       }catch(e){ lastErr = e; }
     }
-    /* 兜底：tesseract 全部加载失败才试 RapidOCR（资源已在 exe，零联网，不再首选） */
-    try{
-      setShotState('加载备用 OCR 引擎…');
-      const rapid = await loadRapidOCR();
-      OCR_WORKER = rapid;
-      setShotState('OCR 就绪（备用引擎）');
-      return rapid;
-    }catch(e){}
     OCR_PROMISE = null;
     throw lastErr || new Error('OCR 引擎加载失败');
   })();
@@ -7865,82 +7877,320 @@ function syAfterSwitch(){
       return { servers: d.servers || [], chars: d.chars || [], accounts: d.accounts || [] };
     }catch(e){ return { servers: [], chars: [], accounts: [] }; }
   }
-  function checkedIds(){
+  /* ===== r208：每个号独立计时 =====
+     数据：page.charTimers = [{id, name, start, end}]，start/end 为毫秒，end=null 表示还在线。
+     一轮 = 「一键全部启动」到「全部结束并记账」；中途每个号独立上下线，互不影响。 */
+  function charList(){
     const p = SYPages.active();
-    if(!p || !Array.isArray(p.selChars)) return [];
-    /* 只认当前区服还在的角色：角色被删/换区后旧 id 不再计入在线号数。
-       资产域首帧没就绪时不过滤，直接用已落盘的勾选，避免把用户选择清空。 */
-    const list = (timerAssets().chars || []).filter(function(c){
-      return c && (!p.serverId || c.serverId === p.serverId);
-    });
-    if(!list.length) return p.selChars.slice();
-    const valid = list.map(function(c){ return String(c.id); });
-    return p.selChars.filter(function(id){ return valid.indexOf(String(id)) >= 0; })
-                     .map(function(id){ return String(id); });
+    return (p && Array.isArray(p.charTimers)) ? p.charTimers : [];
   }
-  /* 角色勾选面板：有区服+该区有角色就列勾选框（含全选/全不选）；
-     没选区服或该区没角色就回退原来的 1/2/3/5/8/10 数字 chips，保证功能可用。 */
+  function nameOf(id){
+    const c = (timerAssets().chars || []).filter(function(x){ return x && String(x.id) === String(id); })[0];
+    return c ? (c.name || c.id) : String(id);
+  }
+  function onlineChars(p){
+    const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : charList();
+    return arr.filter(function(t){ return t && t.start && !t.end; });
+  }
+  function onlineCount(){ return onlineChars(SYPages.active()).length; }
+  function charHoursOf(t, now){
+    if(!t) return 0;
+    let ms = Number(t.totalMs) || 0;
+    if(t.start && !t.end) ms += Math.max(0, now - Number(t.start));
+    return ms / 3600000;
+  }
+  function personHoursNow(p, now){
+    const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : charList();
+    return arr.reduce(function(s, t){ return s + charHoursOf(t, now); }, 0);
+  }
+  function charDurText(t, now){
+    if(!t) return '00:00:00';
+    let ms = Number(t.totalMs) || 0;
+    if(t.start && !t.end) ms += Math.max(0, now - Number(t.start));
+    if(ms < 0) ms = 0;
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m + ':' + (ss < 10 ? '0' : '') + ss;
+  }
+  /* ===== r210：每号体活 / 点卡价值 =====
+     活力价值 = 本轮成功率分出的三药/金创 × 各单价；体力直接卖书店；点卡按本轮金价折成万两。
+     刷新节奏：每号满 60 分钟重算一次；号一下线立即定格（locked），全部下线后所有行都不再变。 */
+  const VAL_TTL = 60 * 60 * 1000;
+  const VAL_VER = 3;          /* r212：混用配方口径，旧缓存（单一 p.cost）一律重算 */
+  function valFloor1(n){ return Math.floor((Number(n) || 0) * 10) / 10; }
+  /* 该号角色的等级与体活上限：优先用自己的角色档案，缺了才回退区服页的派生值 */
+  function charMetaOf(id){
+    const p = SYPages.active() || {};
+    const cs = timerAssets().chars || [];
+    const c = cs.filter(function(x){ return String(x.id) === String(id); })[0] || null;
+    const b = (c && c.build) || {}, sk = b.skills || {};
+    let lv = Number(b.level) || 0;
+    let hl = lv ? 50 + lv * 5 + (Number(sk.shengyang) || 0) * 4 : 0;
+    let tl = lv ? 50 + lv * 5 + (Number(sk.jianshen) || 0) * 4 : 0;
+    if(!lv || !hl){
+      lv = Number(p.lv || p.sy_lv) || 0;
+      hl = Number(p.capHl || p.cap || 0);
+      tl = Number(p.capTl || p.cap || 0);
+    }
+    return { lv: lv, hl: hl, tl: tl };
+  }
+  /* r212：本轮炼药配方构成。只取本轮起点之后的记录，按 method 分组；
+     加权单次成本 = Σcost/Σn、成功率 = Σn3/Σn，与「本次实时数据」表同源。
+     混用 3+1 / 4+0 时不再依赖页级单一 p.cost。 */
+  function roundBrewOf(p, now){
+    const out = { n:0, n3:0, cost:0, rate:null, avg:null, by:{} };
+    const st = roundStart(p);
+    if(!p || !st) return out;
+    (p.roundAlchemy || []).forEach(function(x){
+      const at = Number(x.at) || 0;
+      if(at < st || at > now) return;
+      const n = Number(x.n) || 0;
+      if(n <= 0) return;
+      const n3 = Number(x.n3) || 0, c = Number(x.cost) || 0;
+      const m = x.method || '(未标)';
+      out.n += n; out.n3 += n3; out.cost += c;
+      const b = out.by[m] || (out.by[m] = { n:0, n3:0, cost:0 });
+      b.n += n; b.n3 += n3; b.cost += c;
+    });
+    if(out.n > 0){
+      out.rate = Math.round(out.n3 / out.n * 1000) / 10;
+      out.avg  = out.cost / out.n;
+    }
+    return out;
+  }
+  function brewSummary(rb){
+    const ks = Object.keys(rb.by);
+    if(!ks.length) return '本轮还没炼药记录';
+    return ks.map(function(m){
+      const b = rb.by[m];
+      return m + ' ×' + b.n + '次 ' + (b.n ? (b.n3 / b.n * 100).toFixed(0) : '0') + '%';
+    }).join(' · ');
+  }
+  function charValOf(t, now){
+    const p = SYPages.active();
+    if(!p || !t) return null;
+    const ms = (Number(t.totalMs) || 0) + ((t.start && !t.end) ? Math.max(0, now - Number(t.start)) : 0);
+    const hours = ms / 3600000;
+    const m = charMetaOf(t.id);
+    /* 体活恢复：每小时 recHl×12（5 分钟恢复一次），与结算里的理论值同一公式 */
+    const recHl = (m.lv > 0 && m.hl > 0) ? valFloor1(m.hl * 0.01) + valFloor1(m.lv * 0.02) + 2 : 0;
+    const recTl = (m.lv > 0 && m.tl > 0) ? valFloor1(m.tl * 0.01) + valFloor1(m.lv * 0.02) + 2 : 0;
+    const hl = recHl * 12 * hours;
+    const tl = recTl * 12 * hours;
+    const rb = roundBrewOf(p, now);             /* r212：本轮配方构成（按记录实算） */
+    const rate = (rb.rate !== null) ? rb.rate : 50;   /* 与「本次实时数据」表同源 */
+    const fp3 = window.syPriceWithFallback ? syPriceWithFallback(p, 'p3') : { v: null };
+    const fpjc = window.syPriceWithFallback ? syPriceWithFallback(p, 'pjc') : { v: null };
+    const p3 = Number(fp3.v) || 0, pjc = Number(fpjc.v) || 0;
+    const brew = hl / 40;                       /* 40 活力炼一次药 */
+    const hlWan = brew * (rate / 100) * p3 + brew * (1 - rate / 100) * pjc;
+    const tlWan = (tl / 40) * 0.3;              /* 体力直接卖书店 */
+    /* r211：炼药成本单独成列；体活总价值 = 活力毛收入 − 炼药成本 + 体力，扣完才是到手 */
+    /* r212：本轮有记录就按各配方实际加权成本，没记录才回退页级 p.cost；
+       混用 3+1/4+0 不会因切换选项卡把整轮追溯成单一价 */
+    const costPer = (rb.avg !== null) ? rb.avg
+      : ((p.cost === undefined || p.cost === null || p.cost === '') ? null : Number(p.cost));
+    const brewWan = (costPer !== null && isFinite(costPer)) ? brew * costPer : null;
+    const totWan = (brewWan === null ? hlWan : hlWan - brewWan) + tlWan;
+    const gp = pageGold(p) || {};
+    const net = Number(gp.net) || 0;
+    const ptYuan = hours * COST_PER_CHAR_HOUR;
+    const ptWan = net > 0 ? ptYuan / net : null;   /* 没金价就不折算，显示「—」而不是 0 */
+    /* ready：金价、单价、单次成本都拿到了才算一次有效估值；没就绪的缓存不压 60 分钟，下一拍重算 */
+    const ready = (net > 0) && (p3 > 0 || pjc > 0) && (brewWan !== null);
+    return { at: now, ms: ms, hours: hours, rate: rate, ready: ready, ver: VAL_VER,
+             hl: hl, hlWan: hlWan, tl: tl, tlWan: tlWan,
+             brewN: brew, brewWan: brewWan, costPer: costPer,
+             mix: brewSummary(rb), costSrc: (rb.avg !== null ? 'round' : 'page'),
+             totWan: totWan, ptWan: ptWan };
+  }
+  /* 把 t.val 写进该行的 7 个格子（不重建行，避免按钮闪烁） */
+  function paintValRow(t){
+    const box = syEl('sy_chips_chars'); if(!box || !t) return;
+    const v = t.val || null;
+    const q = function(attr){
+      const list = box.querySelectorAll('[' + attr + ']');
+      for(let i = 0; i < list.length; i++){
+        if(String(list[i].getAttribute(attr)) === String(t.id)) return list[i];
+      }
+      return null;
+    };
+    const set = function(attr, text){ const el = q(attr); if(el) el.textContent = text; };
+    set('data-char-hl',  v ? String(Math.round(v.hl)) : '—');
+    set('data-char-hlw', v ? v.hlWan.toFixed(2) : '—');
+    set('data-char-brw', (v && v.brewWan !== null && v.brewWan !== undefined) ? '-' + v.brewWan.toFixed(2) : '—');
+    set('data-char-tl',  v ? String(Math.round(v.tl)) : '—');
+    set('data-char-tlw', v ? v.tlWan.toFixed(2) : '—');
+    set('data-char-tot', v ? v.totWan.toFixed(2) : '—');
+    set('data-char-ptw', (v && v.ptWan !== null && v.ptWan !== undefined) ? v.ptWan.toFixed(2) : '—');
+  }
+  /* r208：旧 timer(marks 分段) 首次进页就迁成每号独立，仍在线继续跑，结束前不丢这一轮。 */
+  function migrateOldTimer(p){
+    if(!p || !p.timer || !(Number(p.timer.start) > 0)) return false;
+    if(Array.isArray(p.charTimers) && p.charTimers.length){ delete p.timer; return true; }
+    const t = p.timer, start = Number(t.start);
+    let ids = Array.isArray(t.ids) ? t.ids.map(String) : [];
+    if(!ids.length && Array.isArray(t.marks) && t.marks.length){
+      const last = t.marks[t.marks.length - 1];
+      if(last && Array.isArray(last.ids)) ids = last.ids.map(String);
+    }
+    const n = ids.length || Number(t.chars) || 1;
+    p.charTimers = ids.length
+      ? ids.map(function(id){ return { id: id, name: nameOf(id), totalMs: 0, start: start, end: null, firstStart: start }; })
+      : Array.from({ length: n }, function(_, i){ return { id: '__ph' + i, name: '号' + (i + 1), totalMs: 0, start: start, end: null, firstStart: start }; });
+    delete p.timer;
+    return true;
+  }
+  function checkedIds(){ return onlineChars(SYPages.active()).map(function(t){ return String(t.id); }); }
+  /* r208：每个号一行 —— 角色名 + 上线/下线 + 已在线时长 + 状态。
+     只有角色列表或在线状态变化才重建 DOM；每秒只改时长文本，按钮不闪烁。 */
   function renderCharChips(){
     const box = syEl('sy_chips_chars'); if(!box) return;
     const p = SYPages.active();
     const all = timerAssets().chars || [];
     const list = (p && p.serverId)
       ? all.filter(function(c){ return c && c.serverId === p.serverId; }) : [];
-    const ids = checkedIds();
-    const sig = (p ? p.id : '') + '|' + (p ? p.serverId : '') + '|' + ids.join(',') + '|'
-      + list.map(function(c){ return String(c.id) + ':' + String(c.name) + ':' + String(c.serverId); }).join(';');
+    const tl = charList();
+    const rb = roundBrewOf(p, Date.now());
+    const sig = (p ? p.id : '') + '|' + (p ? p.serverId : '') + '|'
+      + list.map(function(c){ return String(c.id) + ':' + String(c.name); }).join(';') + '|'
+      + tl.map(function(t){ return String(t.id) + ':' + (t.start ? 1 : 0) + ':' + (t.end ? 1 : 0) + ':' + (t.locked ? 1 : 0); }).join(',')
+      + '|V' + VAL_VER
+      + '|B' + rb.n + ':' + Math.round(rb.cost * 100) + ':' + Object.keys(rb.by).join('+');
     if(sig === lastCharSig) return;
     lastCharSig = sig;
     if(!list.length){
+      box.className = 'sy-chips';
       box.innerHTML = '<span class="lb">多开角色</span>'
         + '<span class="sy-chip" data-chars="1">1 个</span><span class="sy-chip" data-chars="2">2 个</span>'
         + '<span class="sy-chip" data-chars="3">3 个</span><span class="sy-chip" data-chars="5">5 个</span>'
-        + '<span class="sy-chip" data-chars="8">8 个</span><span class="sy-chip" data-chars="10">10 个</span>';
+        + '<span class="sy-chip" data-chars="8">8 个</span><span class="sy-chip" data-chars="10">10 个</span>'
+        + '<span class="sy-note" style="margin-left:4px">该区服还没配角色；配好后可逐号控制</span>';
       return;
     }
-    const hit = function(id){ return ids.some(function(x){ return String(x) === String(id); }); };
-    const picked = ids.filter(hit).length;
-    const base = 'padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#1b2440;'
-      + 'color:#cdd6f4;font-size:12.5px;cursor:pointer;user-select:none';
-    box.innerHTML = '<span class="lb">在线角色</span>'
-      + list.map(function(c){
-          const on = hit(c.id);
-          const sty = on ? base + ';background:linear-gradient(180deg,#2f4a86,#25376a);border-color:#6f8ff5;color:#fff;font-weight:700' : base;
-          return '<label class="sy-charpick" style="' + sty + '" title="勾上表示当前在线；计时中改动会自动分段">'
-            + '<input type="checkbox" data-char-id="' + escT(c.id) + '"' + (on ? ' checked' : '')
-            + ' style="margin-right:5px;vertical-align:middle">' + escT(c.name || c.id) + '</label>';
-        }).join('')
-      + '<button type="button" class="btn gray" data-char-op="all" style="padding:3px 9px">全选</button>'
-      + '<button type="button" class="btn gray" data-char-op="none" style="padding:3px 9px">全不选</button>'
-      + '<span class="sy-note" style="margin-left:4px">已选 ' + picked + ' / ' + list.length
-      + ' · 计时中勾一下即自动分段</span>';
+    box.className = 'sy-cchars';
+    /* r212：本轮配方构成条 —— 混用时显示各档次数/成功率与加权单次成本 */
+    const costText = (rb.avg !== null) ? rb.avg.toFixed(2) : (Number(p && p.cost) || 0).toFixed(2);
+    const mbar = '<div class="sy-mbar"><span>本轮配方 <b>' + escT(brewSummary(rb)) + '</b></span>'
+      + '<span>加权单次成本 <b>' + costText + '</b> 万 · 成功率 <b>'
+      + (rb.rate !== null ? rb.rate.toFixed(1) : '—') + '%</b>'
+      + (rb.avg !== null ? ' · 按记录实算' : ' · 按当前配方') + '</span></div>';
+    /* r210：表头 + 每号一行。7 个价值列 60 分钟刷一次，下线即锁定 */
+    const head = '<div class="sy-chead">'
+      + '<span>角色</span><span class="op">操作</span>'
+      + '<span class="r">在线时长</span><span>状态</span>'
+      + '<span class="r">活力</span><span class="r">活力总价值<br><i>(万·毛)</i></span>'
+      + '<span class="r">炼药成本<br><i>(万·实算)</i></span>'
+      + '<span class="r">体力</span><span class="r">体力价值<br><i>(万)</i></span>'
+      + '<span class="r">体活总价值<br><i>(万·已扣本)</i></span><span class="r">点卡总价值<br><i>(万)</i></span>'
+      + '</div>';
+    const n0 = function(x){ return (x === undefined || x === null || !isFinite(x)) ? '—' : String(Math.round(x)); };
+    const n2 = function(x){ return (x === undefined || x === null || !isFinite(x)) ? '—' : x.toFixed(2); };
+    box.innerHTML = mbar + head + list.map(function(c){
+      const t = tl.filter(function(x){ return String(x.id) === String(c.id); })[0];
+      const on = !!(t && t.start && !t.end);
+      const has = !!(t && ((Number(t.totalMs) || 0) > 0 || (t.start && !t.end)));
+      const ended = !on && has;
+      const v = (t && t.val) || null;
+      return '<div class="sy-crow' + (on ? ' on' : '') + (t && t.locked ? ' locked' : '')
+        + '" data-char-row="' + escT(c.id) + '">'
+        + '<span class="nm" title="' + escT(c.name || c.id) + '">' + escT(c.name || c.id) + '</span>'
+        + '<button type="button" class="btn' + (on ? ' gray' : '') + '" data-char-start="' + escT(c.id) + '"'
+        + (on ? ' disabled' : '') + '>上线</button>'
+        + '<button type="button" class="btn' + (on ? '' : ' gray') + '" data-char-end="' + escT(c.id) + '"'
+        + (on ? '' : ' disabled') + '>下线</button>'
+        + '<b class="dur" data-char-dur="' + escT(c.id) + '">' + charDurText(t, Date.now()) + '</b>'
+        + '<span class="st">' + (on ? '在线' : (ended ? '已下线' : '未上线')) + '</span>'
+        + '<span class="v" data-char-hl="' + escT(c.id) + '">' + (v ? n0(v.hl) : '—') + '</span>'
+        + '<span class="v w" data-char-hlw="' + escT(c.id) + '">' + (v ? n2(v.hlWan) : '—') + '</span>'
+        + '<span class="v cost" data-char-brw="' + escT(c.id) + '">'
+        + ((v && v.brewWan !== null && v.brewWan !== undefined) ? '-' + n2(v.brewWan) : '—') + '</span>'
+        + '<span class="v" data-char-tl="' + escT(c.id) + '">' + (v ? n0(v.tl) : '—') + '</span>'
+        + '<span class="v w" data-char-tlw="' + escT(c.id) + '">' + (v ? n2(v.tlWan) : '—') + '</span>'
+        + '<span class="v tot" data-char-tot="' + escT(c.id) + '">' + (v ? n2(v.totWan) : '—') + '</span>'
+        + '<span class="v" data-char-ptw="' + escT(c.id) + '">' + (v ? n2(v.ptWan) : '—') + '</span>'
+        + '</div>';
+    }).join('');
   }
-  /* 计时中勾选变化：追加 mark（同毫秒合并成最后一条），没计时就只存下次开始的初值。 */
-  function markChange(ids){
-    const p = SYPages.active();
-    if(!p) return false;
-    const arr = (Array.isArray(ids) ? ids : []).map(function(x){ return String(x); });
-    p.selChars = arr;
-    const t = curTimer();
-    if(t){
-      const at = Date.now();
-      if(!Array.isArray(t.marks)){
-        t.marks = [{ at: Number(t.start) || at, chars: Number(t.chars) || 1,
-                     ids: Array.isArray(t.ids) ? t.ids.map(String) : [] }];
+  /* r208：单号上/下线 + 一键全部启动。每个号各自计时，中途下线再上线累计时长。
+     charTimer = {id, name, totalMs(已结束段累计), start/end(当前段), firstStart(本轮首次上线)} */
+  function ensureChar(p, id){
+    if(!Array.isArray(p.charTimers)) p.charTimers = [];
+    let t = p.charTimers.filter(function(x){ return String(x.id) === String(id); })[0];
+    if(!t){ t = { id: String(id), name: nameOf(id), totalMs: 0, start: null, end: null, firstStart: 0 }; p.charTimers.push(t); }
+    if(t.totalMs === undefined) t.totalMs = 0;
+    return t;
+  }
+  function startChar(id){
+    const p = SYPages.active(); if(!p) return false;
+    const t = ensureChar(p, id);
+    if(t.start && !t.end) return false;              // 已在线，不重复计时
+    const now = Date.now();
+    if(!t.firstStart) t.firstStart = now;
+    t.start = now; t.end = null; t.name = nameOf(id);
+    t.locked = false; t.val = null;                  /* r210：重新上线解锁，等下一拍重算 */
+    SYPages.save(); paint(); if(window.syCalc) syCalc();
+    return true;
+  }
+  function endChar(id){
+    const p = SYPages.active(); if(!p) return false;
+    const t = ensureChar(p, id);
+    if(!t.start || t.end) return false;              // 没在线，忽略
+    const now = Date.now();
+    t.totalMs = (Number(t.totalMs) || 0) + Math.max(0, now - Number(t.start));
+    t.start = null; t.end = null;                    // 当前段并入累计，等下次上线再开新段
+    t.val = charValOf(t, now);                       /* r210：下线立即定格，不再刷新 */
+    t.locked = true;
+    SYPages.save(); paint(); if(window.syCalc) syCalc();
+    return true;
+  }
+  /* 一键全部启动：给当前区服所有还没在本轮上线的号补 start，已在线跳过。 */
+  function startAll(){
+    const p = SYPages.active(); if(!p) return 0;
+    /* 上一轮已全部下线但还没点结算：先收账，别把旧时长并进新轮 */
+    if(roundActive(p) && onlineCount() === 0){ commitPage(p, Date.now()); }
+    const list = (timerAssets().chars || []).filter(function(c){ return c && c.serverId === p.serverId; });
+    const at = Date.now(); let n = 0;
+    if(!list.length){                                // 没配角色：按 chars 数量造占位号
+      const cnt = Number(p.chars) || 1;
+      if(!Array.isArray(p.charTimers) || !p.charTimers.length){
+        p.charTimers = Array.from({ length: cnt }, function(_, i){
+          return { id: '__ph' + i, name: '号' + (i + 1), totalMs: 0, start: at, end: null, firstStart: at, locked: false, val: null };
+        });
+        n = cnt;
       }
-      t.marks.push({ at: at, chars: arr.length, ids: arr.slice() });
-      t.chars = arr.length;
-      const merged = [];
-      t.marks.forEach(function(m){
-        if(merged.length && Number(m.at) === Number(merged[merged.length-1].at)){
-          merged[merged.length-1] = m;
-        }else merged.push(m);
+    }else{
+      list.forEach(function(c){
+        const t = ensureChar(p, c.id);
+        if(!t.start){                                 // 没在线就补上线（已下线/未上线）
+          if(!t.firstStart) t.firstStart = at;
+          t.start = at; t.end = null; t.name = c.name || c.id;
+          t.locked = false; t.val = null;              /* r210：上线解锁重算 */
+          n++;
+        }
       });
-      t.marks = merged;
     }
-    SYPages.save();
-    paint();
-    if(window.syCalc) syCalc();
+    if(n){ SYPages.save(); paint(); if(window.syCalc) syCalc(); }
+    return n;
+  }
+  /* 兼容旧入口（探针/旧 UI 调 markChange）：在名单内的号上线，不在的下线（累计时长）。 */
+  function markChange(ids){
+    const p = SYPages.active(); if(!p) return false;
+    const want = (Array.isArray(ids) ? ids : []).map(String);
+    const now = Date.now();
+    if(!Array.isArray(p.charTimers)) p.charTimers = [];
+    want.forEach(function(id){
+      const t = ensureChar(p, id);
+      if(!t.start){ if(!t.firstStart) t.firstStart = now; t.start = now; t.end = null; t.locked = false; t.val = null; }
+    });
+    p.charTimers.forEach(function(t){
+      if(t.start && !t.end && want.indexOf(String(t.id)) < 0){
+        t.totalMs = (Number(t.totalMs) || 0) + Math.max(0, now - Number(t.start));
+        t.start = null; t.end = null;
+        t.val = charValOf(t, now); t.locked = true;    /* r210：下线定格 */
+      }
+    });
+    SYPages.save(); paint(); if(window.syCalc) syCalc();
     return true;
   }
   /* 把 start~end 按 marks 切成段：段 k 的人数取「该段起点时」那条 mark。 */
@@ -7982,48 +8232,74 @@ function syAfterSwitch(){
     const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
     return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m + ':' + (ss < 10 ? '0' : '') + ss;
   }
-  function curTimer(){
-    const b = SYPages.active();
-    const t = b ? b.timer : null;
-    return (t && Number(t.start) > 0) ? t : null;
+  /* r208：本轮有号参与 = 有号在线(start) 或 已有下线累计(totalMs>0) */
+  function roundActive(p){
+    const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : charList();
+    return arr.some(function(t){ return t && (Number(t.totalMs) > 0 || t.start); });
+  }
+  function roundStart(p){
+    const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : charList();
+    let s = 0;
+    arr.forEach(function(t){
+      const v = Number(t.firstStart) || (t && t.start) || 0;
+      if(v && (!s || v < s)) s = v;
+    });
+    return s;
   }
   function paint(){
     renderCharChips();
-    const el = syEl('sy_timer_clock'), t = curTimer();
+    const p = SYPages.active();
+    const el = syEl('sy_timer_clock');
     const btnS = syEl('sy_timer_start'), btnE = syEl('sy_timer_end');
-    if(t){
-      const ms = Date.now() - Number(t.start);
-      const hrs = ms / 3600000;
-      if(el) el.textContent = clockText(ms) + ' · ' + hrs.toFixed(2) + ' 小时 · 当前 '
-        + (Number(t.chars) || 0) + ' 号 · 累计 ' + personHoursOf(segmentsOf(t, Date.now())).toFixed(2) + ' 号·时';
+    const nOnline = onlineCount();
+    const running = roundActive(p) && nOnline > 0;
+    if(running){
+      const st = roundStart(p), now = Date.now();
+      if(el) el.textContent = '本轮 ' + clockText(now - st) + ' · 在线 ' + nOnline + ' 号 · 累计 '
+        + personHoursNow(p, now).toFixed(2) + ' 号·时';
       if(btnS) btnS.disabled = true;
-      if(btnE) btnE.disabled = false;
+      if(btnE) btnE.disabled = true;              // 还有号在线：轮次没结束，不给记账
     }else{
-      if(el) el.textContent = '未开始';
-      if(btnS) btnS.disabled = !SYPages.active();
-      if(btnE) btnE.disabled = true;
+      if(el) el.textContent = roundActive(p) ? '本轮已全部下线 · 点「全部结束并记账」收账' : '未开始';
+      if(btnS) btnS.disabled = !p;
+      if(btnE) btnE.disabled = !(p && roundActive(p));   // 全部下线后才能记账
     }
-    if(window.syLiveRender) window.syLiveRender();   // r202：上方实时行每秒跟时间/号数走
-    /* 各页可同时跑：运行集合变化时才重绘标签的「计时中」标记，不每秒重建 DOM */
+    /* 每秒刷新每个号自己的时长文本，不重建行 DOM */
+    const box = syEl('sy_chips_chars');
+    if(box){
+      const tl = charList(), now = Date.now();
+      Array.prototype.forEach.call(box.querySelectorAll('[data-char-dur]'), function(d){
+        const id = d.getAttribute('data-char-dur');
+        const t = tl.filter(function(x){ return String(x.id) === String(id); })[0];
+        d.textContent = charDurText(t, now);
+      });
+      /* r210：体活/点卡价值每满 60 分钟重算一次；下线的号已 locked，不再变。
+         r211：旧结构缓存（ver 不符）无论是否 locked 都补算一次，把炼药成本列补出来 */
+      let dirty = false;
+      tl.forEach(function(t){
+        if(!t) return;
+        const stale = !t.val || Number(t.val.ver) !== VAL_VER;
+        if(t.locked && !stale) return;
+        if(stale || (now - Number(t.val.at) >= VAL_TTL)){
+          t.val = charValOf(t, now);
+          if(t.val && !t.val.ready) t.val.at = 0;    /* 金价/单价没就绪：不压 60 分钟，下一拍再来 */
+          paintValRow(t);
+          dirty = true;
+        }
+      });
+      if(dirty) SYPages.save();
+    }
+    if(window.syLiveRender) window.syLiveRender();
+    /* 各页可同时跑：运行集合变化时才重绘标签的「计时中」标记 */
     let sig = '';
-    SYPages.load().pages.forEach(function(p){ if(p.timer && Number(p.timer.start) > 0) sig += p.id + '|'; });
+    SYPages.load().pages.forEach(function(pg){
+      const on = Array.isArray(pg.charTimers) && pg.charTimers.some(function(t){ return t && t.start && !t.end; });
+      if(on) sig += pg.id + '|';
+    });
     if(sig !== lastRunSig){ lastRunSig = sig; if(window.syPageRender) syPageRender(); }
   }
-  function start(){
-    const b = SYPages.active();
-    if(!b) return;
-    const ids = checkedIds();
-    const at = Date.now();
-    const chars = ids.length ? ids.length : (Number(b.chars) || 1);
-    b.selChars = ids.slice();
-    /* marks[0] 记开始时刻勾选的角色；没勾过角色时 ids 为空，仍按 bodywork.chars 记人数 */
-    b.timer = { start: at, chars: chars, ids: ids.slice(),
-                marks: [{ at: at, chars: chars, ids: ids.slice() }] };
-    SYPages.save();
-    paint();
-    if(window.syCalc) syCalc();
-    if(window.syPageRender) syPageRender();
-  }
+  /* r208：顶部「一键全部启动」= startAll（每个号各自起表）；保留 start 名字给旧调用。 */
+  function start(){ return startAll(); }
   /* 结算那一份金价快照：本页有金价就用本页，没选区服/没手动金价才回退全局并标注 */
   function pageGold(p){
     const g = syGlobalGold();
@@ -8051,6 +8327,23 @@ function syAfterSwitch(){
              totalRech: totalRechHl, totalRechHl: totalRechHl, totalRechTl: totalRechTl,
              n: bn, n3: bn * rate / 100, njc: bn * (1 - rate / 100) };
   }
+  /* r208：按「各号在线时长之和」(人时) 算体活，等价于每个号分别算再相加。
+     点卡也是各号时长 × 0.6 再汇总 —— 五个号时长不同，必须分开算。 */
+  function theoryOfByPersonHours(p, personHours, rate){
+    const lv = Number(p.lv || p.sy_lv) || 0;
+    const capHl = Number(p.capHl || p.cap || p.sy_cap) || 0;
+    const capTl = Number(p.capTl || p.cap || p.sy_cap) || 0;
+    const recHl = (lv > 0 && capHl > 0) ? syFloor1(capHl * 0.01) + syFloor1(lv * 0.02) + 2 : 0;
+    const recTl = (lv > 0 && capTl > 0) ? syFloor1(capTl * 0.01) + syFloor1(lv * 0.02) + 2 : 0;
+    const rechHl = recHl * 12, rechTl = recTl * 12;
+    const totalRechHl = rechHl * personHours;
+    const totalRechTl = rechTl * personHours;
+    const bn = totalRechHl / SY_FIX.brew;
+    return { rec: recHl, recHl: recHl, recTl: recTl,
+             rech: rechHl, rechHl: rechHl, rechTl: rechTl,
+             totalRech: totalRechHl, totalRechHl: totalRechHl, totalRechTl: totalRechTl,
+             n: bn, n3: bn * rate / 100, njc: bn * (1 - rate / 100) };
+  }
   /* 本轮实际炼药（按时间戳落在 start~end 内）；本页没记就用理论模型 */
   function actualOf(p, start, end){
     const arr = (p.roundAlchemy || []).filter(function(x){
@@ -8065,22 +8358,29 @@ function syAfterSwitch(){
     });
     return o;
   }
-  /* 一轮结算：此刻把金价、单价、收益全部算好冻结成行；之后改价不影响历史。
-     r196：点卡按分段号·小时算，start~end 是墙钟时长，两者可以不同。 */
-  function freeze(p, t, end){
-    const start = Number(t.start);
-    const hours = Math.max(0, (end - start) / 3600000);
-    const segs = segmentsOf(t, end);
-    const personHours = personHoursOf(segs);
-    const chars = segs.length ? (Number(segs[segs.length-1].chars) || 0) : (Number(t.chars) || 1);
-    const h = r3(hours);
-    /* r202：结算这一刻取「本轮动态成功率 + 区服最新物价/金价」当参数，冻结进下方台账；
-       上方实时行只是展示，不写库；没有本轮记录时成功率按 50% 理论值。 */
-    const lv = window.syLiveOf ? window.syLiveOf(p, end) : null;
-    const rate = (lv && lv.rate !== null && isFinite(lv.rate)) ? lv.rate : 50;
+  /* r208 一轮结算：每个号按各自 start~end 算时长；点卡 = Σ各号时长×0.6，体力 = Σ各号时长。
+     此刻把金价、单价、收益冻结成行，之后改价不影响历史。 */
+  function freeze(p, end){
+    const now = (Number(end) > 0) ? Number(end) : Date.now();
+    const arr = (p && Array.isArray(p.charTimers)) ? p.charTimers : [];
+    const used = arr.filter(function(t){ return t && (Number(t.totalMs) > 0 || t.start); });
+    const segs = used.map(function(t){
+      const ms = (Number(t.totalMs) || 0) + ((t.start && !t.end) ? Math.max(0, now - Number(t.start)) : 0);
+      const from = Number(t.firstStart) || Number(t.start) || (now - Math.round(ms));
+      return { charId: String(t.id), name: t.name || nameOf(t.id),
+               from: from, to: from + Math.round(ms), chars: 1, hours: r3(ms / 3600000) };
+    });
+    const personHours = r3(segs.reduce(function(s,g){ return s + (g.hours || 0); }, 0));
+    const chars = segs.length || 1;
+    const start = segs.length ? Math.min.apply(null, segs.map(function(g){ return g.from; })) : now;
+    const hours = r3(Math.max(0, (now - start) / 3600000));
+    const h = hours;
+    /* 结算这一刻取「本轮动态成功率 + 区服最新物价/金价」冻结；没记录按 50% 理论值 */
+    const lvL = window.syLiveOf ? window.syLiveOf(p, now) : null;
+    const rate = (lvL && lvL.rate !== null && isFinite(lvL.rate)) ? lvL.rate : 50;
     const gp = pageGold(p);
-    const th = theoryOf(p, h, chars, rate);
-    const act = actualOf(p, start, end);
+    const th = theoryOfByPersonHours(p, personHours, rate);
+    const act = actualOf(p, start, now);
     const real = !!(act && act.n > 0);
     const n = real ? act.n : th.n;
     const n3 = real ? act.n3 : th.n3;
@@ -8097,14 +8397,19 @@ function syAfterSwitch(){
     const vitYuan = r2(vitWan * gp.net), shopYuan = r2(shopWan * gp.net);
     const brewYuan = r2(brewWan * gp.net), grossYuan = r2(grossWan * gp.net);
     const netYuan = r2(grossYuan - ptCost - brewYuan);
-    /* r205：净利的游戏币万两 = 总收益万两 − 炼药成本万两 − 点卡元折万两（到手金价） */
+    /* r205：净利万两 = 总收益万两 − 炼药成本万两 − 点卡元折万两（到手金价） */
     const ptWan = gp.net > 0 ? ptCost / gp.net : 0;
     const netWan = r3(grossWan - brewWan - ptWan);
+    /* 每个号各自的在线时长与点卡，冻结进行里，台账悬停可查 */
+    const charCosts = segs.map(function(g){
+      return { charId: g.charId, name: g.name, hours: g.hours,
+               cost: r2((g.hours || 0) * COST_PER_CHAR_HOUR) };
+    });
     const row = {
       id: 'led_' + Date.now() + '_' + Math.floor(Math.random()*1000),
       roundId: 'sy_' + Date.now() + '_' + Math.floor(Math.random()*1000),
-      start: start, end: end, at: end, hours: h, chars: chars,
-      personHours: r3(personHours), segments: segs,
+      start: start, end: now, at: now, hours: h, chars: chars,
+      personHours: personHours, segments: segs, charCosts: charCosts,
       serverId: p.serverId || '', serverName: p.serverName || '默认',
       gold: { p: r3(gp.p), fee: gp.fee, net: r4(gp.net), fallback: gp.fallback, globalNet: r4(gp.globalNet) },
       goldP: r3(gp.p), goldNet: r4(gp.net),
@@ -8123,27 +8428,52 @@ function syAfterSwitch(){
       note: gp.fallback ? '回退全局金价' : ''
     };
     row.roundId = 'sy_' + start + '_' + row.id.slice(-4);
-    const rec = { id: row.roundId, start: start, end: end, hours: h,
-                  chars: chars, personHours: r3(personHours), segments: segs, cost: ptCost };
+    const rec = { id: row.roundId, start: start, end: now, hours: h,
+                  chars: chars, personHours: personHours, segments: segs, cost: ptCost };
     return { row: row, rec: rec };
   }
   function r4(x){ return Math.round((Number(x) || 0) * 10000) / 10000; }
-  /* commitPage：供当前页手动结算与关机时逐页结算共用 */
+  /* commitPage：当前页手动结算与关机逐页结算共用。未下线的号在结算时刻统一收口再冻结。 */
   function commitPage(p, endMs){
-    if(!p || !p.timer || !(Number(p.timer.start) > 0)) return null;
+    if(!p || !Array.isArray(p.charTimers) ||
+       !p.charTimers.some(function(t){ return t && (Number(t.totalMs) > 0 || t.start); })) return null;
     const end = (Number(endMs) > 0) ? Number(endMs) : Date.now();
-    const out = freeze(p, p.timer, end);
+    p.charTimers.forEach(function(t){
+      if(t && t.start && !t.end){                    // 还在线的号，结算时刻统一收口
+        t.totalMs = (Number(t.totalMs) || 0) + Math.max(0, end - Number(t.start));
+        t.start = null; t.end = null;
+      }
+    });
+    const out = freeze(p, end);
     p.sessions.push(out.rec);
     p.ledger.push(out.row);
+    /* 结算同步写点卡账：手动结算、定时关机（关机前结算）都走这里。
+       一条轮次拆成每号一条在线记录，按结算日归属；roundId 去重防重复扣。 */
+    try{
+      const rid = String(out.rec.id || '');
+      const ss = MZ3.read('sessions');
+      const done = Array.isArray(ss) && ss.some(function(x){ return x && x.roundId === rid; });
+      if(rid && !done){
+        const d = new Date(end);
+        const at = d.getFullYear() + '-' + ('0' + (d.getMonth()+1)).slice(-2)
+                   + '-' + ('0' + d.getDate()).slice(-2);   // 本地日期，不用 toISOString 避免 UTC 差一天
+        (out.rec.segments || []).forEach(function(g){
+          if(!g || !g.charId || !MZPoints.acctOfChar(g.charId)) return;  // 占位号/未绑账号不计点卡
+          MZPoints.addSession(String(g.charId), at, Number(g.hours) || 0,
+                              { source:'auto', roundId:rid });
+        });
+      }
+    }catch(e){}
+    p.charTimers = [];             // 本轮收账，下一轮从空开始
     delete p.timer;
     SYPages.save();
     return out.rec;
   }
-  /* settle(endMs)：结算当前页轮次。幂等：没有进行中轮次返回 null，重复调用不会记重。 */
+  /* settle(endMs)：结算当前页轮次。幂等：没有本轮记录返回 null，重复调用不记重。 */
   function settle(endMs){
-    const t = curTimer();
-    if(!t) { paint(); return null; }
-    const rec = commitPage(SYPages.active(), endMs);
+    const p = SYPages.active();
+    if(!p || !roundActive(p)){ paint(); return null; }
+    const rec = commitPage(p, endMs);
     syCalc();
     if(window.__syLedgerPager) window.__syLedgerPager.first();
     if(window.alRender) window.alRender();
@@ -8156,33 +8486,18 @@ function syAfterSwitch(){
   function renderRounds(){}
   function bind(){
     const s = syEl('sy_timer_start'), e = syEl('sy_timer_end');
-    if(s) s.addEventListener('click', start);
+    if(s) s.addEventListener('click', startAll);
     if(e) e.addEventListener('click', function(){ settle(0); });
-    /* 角色勾选变化 → 计时器记一条分段 mark；全选/全不选同理。 */
+    /* 每号一行的上线/下线按钮（事件委托，重建 DOM 不丢绑定） */
     const charBox = syEl('sy_chips_chars');
     if(charBox){
-      charBox.addEventListener('change', function(ev){
-        const el = ev.target;
-        if(!el || !el.getAttribute || el.getAttribute('data-char-id') === null || el.type !== 'checkbox') return;
-        const ids = [];
-        Array.prototype.forEach.call(charBox.querySelectorAll('input[data-char-id]'), function(x){
-          if(x.checked) ids.push(x.getAttribute('data-char-id'));
-        });
-        markChange(ids);
-      });
       charBox.addEventListener('click', function(ev){
-        const b = ev.target && ev.target.closest ? ev.target.closest('[data-char-op]') : null;
-        if(!b) return;
-        const op = b.getAttribute('data-char-op');
-        const ids = [];
-        if(op === 'all'){
-          Array.prototype.forEach.call(charBox.querySelectorAll('input[data-char-id]'), function(x){
-            x.checked = true; ids.push(x.getAttribute('data-char-id'));
-          });
-        }else if(op === 'none'){
-          Array.prototype.forEach.call(charBox.querySelectorAll('input[data-char-id]'), function(x){ x.checked = false; });
-        }else return;
-        markChange(ids);
+        const b = ev.target && ev.target.closest ? ev.target.closest('[data-char-start],[data-char-end]') : null;
+        if(!b || b.disabled) return;
+        const sid = b.getAttribute('data-char-start');
+        if(sid !== null){ startChar(sid); return; }
+        const eid = b.getAttribute('data-char-end');
+        if(eid !== null){ endChar(eid); return; }
       });
     }
   }
@@ -8201,10 +8516,24 @@ function syAfterSwitch(){
   };
   window.syRoundsRender = renderRounds;
   window.syTimerPaint = paint;
+  /* r212：切配方 / 记一次炼药后立即失效未锁定号的估值缓存，数字不再滞后一拍；
+     已 locked（下线定格）的行保持不动，不追溯改写。 */
+  window.syInvalidateVals = function(){
+    const tl = charList();
+    tl.forEach(function(t){ if(t && !t.locked) t.val = null; });
+    paint();
+  };
   /* r196：给角色勾选 UI 与探针用的公开入口，不暴露写库接口。 */
   window.__syTimer = { markChange: markChange, checkedIds: checkedIds, renderChars: renderCharChips,
                        segmentsOf: segmentsOf, personHoursOf: personHoursOf };
-  window.syTimerRestore = function(){ paint(); if(tick) clearInterval(tick); tick = setInterval(paint, 1000); };
+  window.syTimerRestore = function(){
+    /* r208：旧 timer(marks 分段) 首次进页迁成每号独立，仍在线继续跑 */
+    const p = SYPages.active();
+    if(p && migrateOldTimer(p)) SYPages.save();
+    paint();
+    if(tick) clearInterval(tick);
+    tick = setInterval(paint, 1000);
+  };
   bind();
 })();
 
@@ -8224,31 +8553,77 @@ function syAfterSwitch(){
     el.textContent = text;
     el.className = dim ? 'v dim' : 'v';
   }
+  function fmtWan(n){ return (n === null || n === undefined || !isFinite(n)) ? '—' : (Math.round(n * 100) / 100).toFixed(2); }
   window.syLiveOf = function(p, nowMs){
     if(!p) return null;
-    const t = (p.timer && Number(p.timer.start) > 0) ? p.timer : null;
-    const start = t ? Number(t.start) : 0;
-    const end = (Number(nowMs) > 0) ? Number(nowMs) : Date.now();
-    const segs = (t && window.__syTimer) ? window.__syTimer.segmentsOf(t, end) : [];
-    const personHours = (t && window.__syTimer) ? window.__syTimer.personHoursOf(segs) : 0;
-    const seq = segs.map(function(g){ return Number(g.chars) || 0; });
-    const charsText = seq.length ? (seq.some(function(c){ return c !== seq[0]; }) ? seq.join('→') : String(seq[0])) : '—';
+    const now = (Number(nowMs) > 0) ? Number(nowMs) : Date.now();
+    const arr = Array.isArray(p.charTimers) ? p.charTimers : [];
+    const used = arr.filter(function(t){ return t && (Number(t.totalMs) > 0 || t.start); });
+    const online = arr.filter(function(t){ return t && t.start && !t.end; }).length;
+    /* 本轮起点取各号「首次上线」；老数据/迁移数据可能没有 firstStart，退回当前段 start，
+       再退回「按累计时长反推」，否则起止会一起显示成现在、时长算成 0。 */
+    const startOf = function(t){
+      const fs = Number(t.firstStart);
+      if(fs > 0) return fs;
+      const st = Number(t.start);
+      if(st > 0) return st;
+      let ms = Number(t.totalMs) || 0;
+      if(t.start && !t.end) ms += Math.max(0, now - Number(t.start));
+      return Math.max(0, now - Math.round(ms));
+    };
+    const start = used.length ? Math.min.apply(null, used.map(startOf)) : 0;
+    const personHours = used.reduce(function(s,t){
+      let ms = Number(t.totalMs) || 0;
+      if(t.start && !t.end) ms += Math.max(0, now - Number(t.start));
+      return s + ms / 3600000;
+    }, 0);
+    const segs = used.map(function(t){
+      let ms = Number(t.totalMs) || 0;
+      if(t.start && !t.end) ms += Math.max(0, now - Number(t.start));
+      const from = Number(t.firstStart) || Number(t.start) || (now - Math.round(ms));
+      return { charId: String(t.id), name: t.name, from: from, to: from + Math.round(ms),
+               chars: 1, hours: ms / 3600000 };
+    });
     let n = 0, n3 = 0, njc = 0;
     if(start){
       (p.roundAlchemy || []).forEach(function(x){
         const at = Number(x.at) || 0;
-        if(at < start || at > end) return;
+        if(at < start || at > now) return;
         n += Number(x.n) || 0; n3 += Number(x.n3) || 0; njc += Number(x.njc) || 0;
       });
     }
     const rate = n > 0 ? Math.round(n3 / n * 1000) / 10 : null;
     const fp3 = (window.syPriceWithFallback) ? syPriceWithFallback(p, 'p3') : { v: null, src: '' };
     const fpjc = (window.syPriceWithFallback) ? syPriceWithFallback(p, 'pjc') : { v: null, src: '' };
-    return { running: !!t, start: start, end: end,
-             hours: t ? Math.max(0, (end - start) / 3600000) : 0,
-             chars: charsText, personHours: personHours, segments: segs,
+    /* 实时按各号人时估算体活与点卡：点卡 = Σ各号时长 × 0.6；体力 = Σ各号时长 */
+    const lvNum = Number(p.lv || p.sy_lv) || 0;
+    const capHl = Number(p.capHl || p.cap || p.sy_cap) || 0;
+    const capTl = Number(p.capTl || p.cap || p.sy_cap) || 0;
+    const recHl = (lvNum > 0 && capHl > 0) ? syFloor1(capHl * 0.01) + syFloor1(lvNum * 0.02) + 2 : 0;
+    const recTl = (lvNum > 0 && capTl > 0) ? syFloor1(capTl * 0.01) + syFloor1(lvNum * 0.02) + 2 : 0;
+    const rateUse = (rate !== null) ? rate : 50;
+    const bn = (recHl * 12 * personHours) / 40;
+    const n3w = (n > 0) ? n3 : bn * rateUse / 100;
+    const njcw = (n > 0) ? njc : bn * (1 - rateUse / 100);
+    const p3v = Number(fp3.v) || 0, pjcv = Number(fpjc.v) || 0;
+    const vitWan = n3w * p3v + njcw * pjcv;
+    const shopWan = ((recTl * 12 * personHours) / 40) * 0.3;
+    const grossWan = vitWan + shopWan;
+    const brewWan = (n > 0)
+      ? (p.roundAlchemy || []).filter(function(x){ const at = Number(x.at)||0; return at >= start && at <= now; })
+          .reduce(function(s,x){ return s + (Number(x.cost)||0); }, 0)
+      : bn * (Number(p.cost) || 0);
+    const ptCost = Math.round(personHours * 0.6 * 100) / 100;
+    const gnet = (window.syGold ? syGold().net : 0) || 0;
+    const netWan = grossWan - brewWan - (gnet > 0 ? ptCost / gnet : 0);
+    return { running: used.length > 0, start: start, end: now,
+             hours: start ? Math.max(0, (now - start) / 3600000) : 0,
+             chars: String(online), online: online, charsNum: used.length,
+             personHours: personHours, segments: segs,
              n: n, n3: n3, njc: njc, rate: rate,
-             p3: fp3.v, pjc: fpjc.v, p3src: fp3.src, pjcsrc: fpjc.src };
+             p3: fp3.v, pjc: fpjc.v, p3src: fp3.src, pjcsrc: fpjc.src,
+             vitWan: vitWan, shopWan: shopWan, brewWan: brewWan, grossWan: grossWan,
+             ptCost: ptCost, netWan: netWan };
   };
   window.syLiveRender = function(){
     const row = $('sy_live_row');
@@ -8256,17 +8631,23 @@ function syAfterSwitch(){
     const p = SYPages.active();
     const lv = window.syLiveOf ? window.syLiveOf(p, Date.now()) : null;
     const dash = '—';
-    put(row, 0, lv && lv.running ? full(lv.start) : dash);
-    put(row, 1, lv && lv.running ? full(Date.now()) : dash);
-    put(row, 2, lv && lv.running ? lv.hours.toFixed(2)+'h' : dash);
-    put(row, 3, lv && lv.running ? lv.chars : dash);
+    const on = !!(lv && lv.online > 0);
+    put(row, 0, (lv && lv.start) ? full(lv.start) : dash);
+    put(row, 1, on ? full(Date.now()) : dash);
+    put(row, 2, on ? lv.hours.toFixed(2)+'h' : dash);
+    put(row, 3, (lv && lv.running) ? String(lv.online) : dash);   // r208：在线号数一个数字，全下线显示 0
     put(row, 4, lv && lv.n > 0 ? String(lv.n) : dash);
     put(row, 5, lv && lv.n > 0 ? String(lv.n3) : dash);
     put(row, 6, lv && lv.n > 0 ? String(lv.njc) : dash);
     put(row, 7, lv && lv.rate !== null ? lv.rate.toFixed(1)+'%' : dash);
     put(row, 8, lv ? fmtPrice(lv.p3) : dash);
     put(row, 9, lv ? fmtPrice(lv.pjc) : dash);
-    for(let i = 10; i < 16; i++) put(row, i, dash, true);
+    put(row, 10, on ? fmtWan(lv.shopWan) : dash, !on);      // 体力收益（各号时长汇总）
+    put(row, 11, on ? fmtWan(lv.vitWan) : dash, !on);       // 活力收益
+    put(row, 12, on ? fmtWan(lv.brewWan) : dash, !on);      // 炼药成本
+    put(row, 13, on ? fmtWan(lv.grossWan) : dash, !on);     // 总收益
+    put(row, 14, on ? fmtWan(lv.ptCost) : dash, !on);       // 点卡成本（各号单独算后汇总）
+    put(row, 15, on ? fmtWan(lv.netWan) : dash, !on);       // 净利润
     /* 上方只读成功率 = 本轮动态值；没记录显示 —，计算默认仍按 50% 理论值 */
     const rEl = $('sy_rate'), rView = $('sy_rate_view');
     if(rEl) rEl.value = (lv && lv.rate !== null) ? lv.rate : 50;

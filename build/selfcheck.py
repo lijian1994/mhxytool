@@ -29,7 +29,7 @@ try:
 except Exception:
     pass
 
-WS = r"F:\Documents\deepseek-harness\default-workspace"
+WS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 迁移后以仓库根为准，不再读旧目录
 EDGE = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
 DIST = os.path.join(WS, "shots", "dist")
 HTML = sys.argv[1] if len(sys.argv) > 1 else os.path.join(DIST, "梦幻西游实用工具箱-复刻版.html")
@@ -206,37 +206,38 @@ def main():
         check("页面加载：11 个页签 / 11 个 section", info and info.get("tabs") == 11 and info.get("secs") == 11, info)
 
         # 1) 体活 + 炼药：4+0、20 次、10 个三药
+        #    旧版断言的「今日收支」统计块早已移除；改验本次成本/产值，两者都是当前页面真实字段。
         r = t.ev(r"""(function(){
           function set(id,v){var e=document.getElementById(id); if(!e) return;
             e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}
-          set('sy_lv',120); set('sy_cap',900); set('sy_p3',2.5); set('sy_pjc',0.2);
-          var m=document.getElementById('al_method'); m.value='4+0'; m.dispatchEvent(new Event('change',{bubbles:true}));
-          set('al_n',20); set('al_n3',10); document.getElementById('al_add').click();
-          function t(id){var e=document.getElementById(id); return e? e.textContent.trim(): null;}
-          return { today_net: t('sy_today_net'), today_in: t('sy_today_in'),
-                   today_mat: t('sy_today_mat'), today_pt: t('sy_today_pt'),
-                   rate: t('sy_rate_view'), cost: t('sy_cost_view'), al: t('al_now') };
-        })()""")
-        check("炼药成本按配方 4+0 = 0.60 万", r and r.get("cost") == "0.60", r and r.get("cost"))
-        check("今日收支：收入 2.00 / 材料 0.89 / 点卡 4.80 / 净 -3.69",
-              r and r.get("today_in") == "2.00" and r.get("today_mat") == "0.89"
-              and r.get("today_pt") == "4.80" and r.get("today_net") == "-3.69", r)
-
-        # 1b) ② 收益：改单价后表格立即按新单价重算
-        r = t.ev(r"""(function(){
           var tabBtn = document.querySelector('#tabs button[data-t="shouyi"]');
           if(tabBtn) tabBtn.click();
-          function set(id,v){var e=document.getElementById(id); if(!e) return;
-            e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}
-          function row(){ var tr=document.querySelector('#al_body tr'); return tr? tr.innerText.replace(/\s+/g,' ').trim(): ''; }
-          var before = row();
-          set('sy_p3', 3.0);
-          var after = row();
-          set('sy_p3', 2.5);
-          return { before: before, after: after };
+          set('sy_lv',120); set('sy_cap',900); set('sy_p3',2.5); set('sy_pjc',0.2);
+          var tab = document.querySelector('#al_method .al-tab[data-m="4+0"]');
+          if(tab) tab.click();                 /* al_method 是 tab 容器，不是 select */
+          set('al_n',20); set('al_n3',10); document.getElementById('al_add').click();
+          function t(id){var e=document.getElementById(id); return e? e.textContent.replace(/\s+/g,' ').trim(): null;}
+          return { cost: t('sy_cost_view'), al: t('al_now') };
         })()""")
-        check("② 收益按页面当前单价重算：2.5→15.00，改 3.0→20.00",
-              r and "15.00" in (r.get("before") or "") and "20.00" in (r.get("after") or ""), r)
+        check("炼药 4+0：配方成本 0.60 万，20 次材料 12.00 万、产值 27.00 万",
+              r and r.get("cost") == "0.60"
+              and "材料成本 12.00 万" in (r.get("al") or "")
+              and "产值 27.00 万" in (r.get("al") or ""), r)
+
+        # 1b) 配方切换：成本视图与隐藏字段同步
+        #     历史台账行价格是结算时冻结的，不再随页面单价回算；旧用例的「改单价重算表格」已不适用。
+        r = t.ev(r"""(function(){
+          function txt(){ var e=document.getElementById('sy_cost_view'); return e ? e.textContent.trim() : null; }
+          function hid(){ var e=document.getElementById('sy_cost'); return e ? e.value : null; }
+          function pick(m){ var b=document.querySelector('#al_method .al-tab[data-m="'+m+'"]'); if(b) b.click(); }
+          pick('4+0'); var a = { v:txt(), h:hid() };
+          pick('3+1'); var b = { v:txt(), h:hid() };
+          pick('2+2'); var c = { v:txt(), h:hid() };
+          return { a:a, b:b, c:c };
+        })()""")
+        check("配方切换：4+0=0.60 / 3+1=0.45 / 2+2=0.30，视图与隐藏字段同步",
+              r and r["a"]["v"] == "0.60" and r["b"]["v"] == "0.45" and r["c"]["v"] == "0.30"
+              and r["a"]["h"] == "0.60" and r["c"]["h"] == "0.30", r)
 
         # 1c) 本周合计跨月：起点在上个月时，上月最后几天也要算进来
         r = t.ev(r"""(function(){
@@ -254,19 +255,30 @@ def main():
               r and r.get("n") == 19 and r.get("n3") == 9 and r.get("njc") == 10
               and r.get("cost") == 5.7 and r.get("days") == 4, r)
 
-        # 2) 收支记账：1000 万两 @0.078 → 实收 74.10
+        # 2) 收支记账：卖币现在只登记上架，标记成交才计收入。
+        #    旧用例用的 lg_zone / lg_char / lg_price / lg_in 等元素早不存在，按当前页面重写。
+        t.ev(r"""(function(){
+          MZ3.write('assets', {servers:[{id:'sv1',name:'上海1区'}],
+            chars:[{id:'c1',name:'自检',serverId:'sv1',accountId:'acc1'}],
+            accounts:[{id:'acc1',name:'测试账号'}]});
+          return 1;
+        })()""")
+        t.send("Page.reload", {})
+        time.sleep(3.0)
         r = t.ev(r"""(function(){
           function set(id,v){var e=document.getElementById(id); if(!e) return;
             e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}
+          function t(id){var e=document.getElementById(id); return e? e.textContent.replace(/\s+/g,' ').trim(): null;}
+          var tb=document.querySelector('#tabs button[data-t="ledger"]'); if(tb) tb.click();
           set('lg_type','coin'); document.getElementById('lg_type').dispatchEvent(new Event('change',{bubbles:true}));
-          set('lg_zone','上海1区'); set('lg_char','自检'); set('lg_wan',1000); set('lg_price',0.078);
+          set('lg_wan',1000); set('lg_list_amount',78); set('lg_char_pick','c1');
+          var net = t('lg_calc_net');
           document.getElementById('lg_add').click();
-          function t(id){var e=document.getElementById(id); return e? e.textContent.trim(): null;}
-          return { inc: t('lg_in'), net: t('lg_net'), cnt: t('lg_cnt'),
-                   row: (document.querySelector('#lg_body tr')||{}).innerText };
+          return { net:net, cnt:t('lg_bill_sale_cnt'), row:t('lg_bill_sale'), gross:t('lg_b_gross') };
         })()""")
-        check("记账：卖币 1000 万两 @0.078 → 实收 74.10",
-              r and r.get("inc", "").endswith("74.10") and r.get("row", "").find("74.10") >= 0, r)
+        check("记账：卖币 1000 万两上架 78 元 → 预览到手 74.10，账单出现 1 笔上架",
+              r and r.get("net") == "74.10" and r.get("cnt") == "1 笔"
+              and "1000 万两" in (r.get("row") or "") and "¥ 78.00" in (r.get("row") or ""), r)
 
         # 3) 任务板：新增 + 生成 prompt（面板可编辑、复制有提示）
         r = t.ev(r"""(function(){
@@ -315,11 +327,13 @@ def main():
               and r.get("b15") == "=" and r.get("b16") == "+" and r.get("scr") == "15", r)
 
         # 4) 标注 → 任务：点元素、写一句、保存直接生成待办任务（不再存标注）
+        #    旧目标 #shouyi .sy-big .k 已从页面移除，改用现存的 #al_now。
         r = t.ev(r"""(function(){
           var tabBtn = document.querySelector('#tabs button[data-t="shouyi"]');
           if(tabBtn) tabBtn.click();
           document.getElementById('annoBtn').click();
-          var target = document.querySelector('#shouyi .sy-big .k');
+          var target = document.getElementById('al_now');
+          if(!target) return { noTarget:true };
           target.dispatchEvent(new MouseEvent('click', {bubbles:true, clientX:400, clientY:300}));
           var opened = document.getElementById('annoPanel').classList.contains('on');
           document.getElementById('annoNote').value = '这里要改成显示万两';
@@ -339,7 +353,7 @@ def main():
         check("标注→任务：保存直接生成待办任务（带页面+选择器），不再存标注",
               r and r.get("opened") and r.get("made") and not r.get("hasAnnoSection")
               and not r.get("hasBlock") and r.get("notes") == 0
-              and "shouyi" in (r.get("detail") or "") and "div:nth-of-type" in (r.get("detail") or "")
+              and "shouyi" in (r.get("detail") or "") and "#al_now" in (r.get("detail") or "")
               and r.get("inPrompt"), r)
 
         # 4b) 任务板自动同步（__boardMerge）：合并 board.json 新任务
@@ -385,27 +399,79 @@ def main():
         r = t.ev("(function(){var s=document.querySelector('section.on'); return s && s.id;})()")
         check("页签记忆：重载后仍在「任务进度」", r == "task", r)
 
-        # 5) 开页回归：单价存在 bodywork 里，登录后 ② 必须按这个单价算
-        #    （用户报的 -18：② 先渲染、单价后回填，被当成 0）
-        t.ev(r"""(function(){
-          MZ3.write('bodywork', {chars:1, hours:8, sy_lv:120, sy_cap:900,
-                                 sy_p3:2.5, sy_pjc:0.25, sy_rate:42.5, sy_cost:0.45});
+        # 5) 按方式统计：产值 = 17×2.5 + 23×0.25 − 18 = 30.25
+        #    旧用例写 MZ3 老 alchemy 域 + bodywork 单价、断言冻结轮次表，都已不适用；
+        #    现在炼药数据落在当前页 alchemy 域，按方式表按页面当前单价实时重算。
+        r = t.ev(r"""(function(){
           var now = new Date();
           var mk = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2);
           var dk = mk + '-' + ('0' + now.getDate()).slice(-2);
           var months = {}; months[mk] = { days: {} };
-          months[mk].days[dk] = { n:40, n3:17, njc:23, cost:18, income:0, methods: {'3+1':40} };
-          MZ3.write('alchemy', { months: months });
-          return 1;
+          months[mk].days[dk] = { n:40, n3:17, njc:23, cost:18, income:0,
+                                  methods:{'3+1':40}, byMethod:{'3+1':{n:40,n3:17}} };
+          var p = SYPages.load().pages[0];
+          p.alchemy = { months: months };
+          SYPages.setActive(p.id);
+          function set(id,v){ var e=document.getElementById(id); if(e){ e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); } }
+          set('sy_p3',2.5); set('sy_pjc',0.25);
+          var tb=document.querySelector('#tabs button[data-t="shouyi"]'); if(tb) tb.click();
+          window.alRender();
+          var e=document.getElementById('al_body_method');
+          return { row: e ? e.textContent.replace(/\s+/g,' ').trim() : null };
         })()""")
+        check("② 按方式统计：17×2.5 + 23×0.25 − 18 = 30.25",
+              r and "30.25" in (r.get("row") or ""), r)
+
+        # 7) 结算自动扣点：手动结算与定时关机共用的 commitPage 同步写点卡账，整点向上取整
+        r = t.ev(r"""(function(){
+          var d = MZ3.read('assets', {}) || {};
+          d.accounts = [{id:'acc_test', name:'测试账号'}];
+          d.chars = [{id:'char_test', name:'北俱小霸王1', accountId:'acc_test', serverId:'sv_test'}];
+          MZ3.write('assets', d);
+          MZ3.write('calibs', [{id:'c_test', accountId:'acc_test', at:'2020-01-01', points:1150}]);
+          MZ3.write('topups', []);
+          MZ3.write('sessions', []);
+          var now = Date.now(), ms = Math.round(0.586 * 3600000);
+          var dd = SYPages.load();
+          dd.pages.forEach(function(pg){ pg.charTimers = []; });
+          var p = dd.pages[0];
+          p.charTimers = [{ id:'char_test', name:'北俱小霸王1', totalMs:ms,
+                            start:null, end:now-1000, firstStart:now-ms-1000, locked:true, val:null }];
+          SYPages.save();
+          var before = MZPoints.balance('acc_test');
+          var ret = window.MZTimerSettleOnShutdown();
+          var ss = MZ3.read('sessions') || [];
+          var auto = ss.filter(function(x){ return x && x.source === 'auto'; });
+          var after = MZPoints.balance('acc_test');
+          var ret2 = window.MZTimerSettleOnShutdown();
+          var ss2 = MZ3.read('sessions') || [];
+          return { before:before, ret:ret, after:after, n:auto.length,
+                   roundId:auto[0] ? auto[0].roundId : '', hours:auto[0] ? auto[0].hours : 0,
+                   at:auto[0] ? auto[0].at : '', ss2:ss2.length, ret2:ret2 };
+        })()""")
+        check("结算自动扣点：写 source=auto，0.586h×6 向上取整扣 4 点，重复结算不重扣",
+              r and r.get("ret") == "ok" and r.get("n") == 1
+              and r.get("before") == 1150 and r.get("after") == 1146
+              and r.get("ss2") == 1 and r.get("ret2") == "none", r)
+
+        # 8) 收支记账：选角色反向带出账号（重进页面让资产模块读到刚写的测试数据）
         t.send("Page.reload", {})
         time.sleep(3.0)
         r = t.ev(r"""(function(){
-          var tr = document.querySelector('#al_body tr');
-          return { row: tr ? tr.textContent.replace(/\s+/g, ' ').trim() : null };
+          var tb = document.querySelector('#tabs button[data-t="ledger"]');
+          if(tb) tb.click();
+          var sel = document.getElementById('lg_buy_char_pick');
+          var acc = document.getElementById('lg_account_pick');
+          if(!sel || !acc) return { missing:true };
+          var o = document.createElement('option');
+          o.value = 'char_test'; o.textContent = '北俱小霸王1';
+          sel.appendChild(o);
+          sel.value = 'char_test';
+          sel.dispatchEvent(new Event('change', {bubbles:true}));
+          return { acc:acc.value, sel:sel.value };
         })()""")
-        check("② 收益：登录后按 17×2.5 + 23×0.25 − 18 = 30.25",
-              r and "30.25" in (r.get("row") or ""), r)
+        check("收支记账：选角色自动带出所属账号",
+              r and r.get("acc") == "acc_test" and r.get("sel") == "char_test", r)
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
