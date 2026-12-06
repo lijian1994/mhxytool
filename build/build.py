@@ -1,6 +1,6 @@
 import csv, json, re, io, os
 
-BASE = r"F:\Documents\deepseek-harness\default-workspace"
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # r208：迁移后以仓库根为准，不再写死 F 盘旧目录
 DATA = os.path.join(BASE, "data")
 OUT = os.environ.get("MZ_OUT") or r"F:\Desktop\梦幻西游工具\梦幻西游实用工具箱-复刻版.html"
 
@@ -111,5 +111,12 @@ tpl = tpl.replace("{{MENPAI}}", json.dumps(MP, separators=(",", ":")))
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 open(OUT, "w", encoding="utf-8").write(tpl)
 print("written", OUT, len(tpl), "bytes")
+# QA 专用副本：qa_realprofile_eval.py 只读 shots/dist，避免拿旧产物验证新改动
+QA = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "..", "shots", "dist", os.path.basename(OUT)))
+if QA != os.path.abspath(OUT):
+    os.makedirs(os.path.dirname(QA), exist_ok=True)
+    open(QA, "w", encoding="utf-8").write(tpl)
+    print("qa-copy", QA)
 print("exp[0..4]", exp[:5], "exp[175]", exp[175])
 print("xiu[24]", xiu[24], "shi[160]", shi[160])

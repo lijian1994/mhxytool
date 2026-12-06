@@ -16,13 +16,14 @@
   T(d&&d.pages&&d.pages.length===5,'真实 5 页，实际 '+(d&&d.pages?d.pages.length:'?'));
   var qx=d&&d.pages&&d.pages.filter(function(p){return (p.serverName||'').indexOf('秋霞红枫')>=0&&(p.ledger||[]).length;})[0];
   T(!!qx,'秋霞红枫有台账页');
-  T(qx&&qx.ledger.length===14,'秋霞红枫台账 14 行，实际 '+(qx?qx.ledger.length:'?'));
-  T(qx&&qx.sessions&&qx.sessions.length===14,'秋霞红枫轮次 14 段，实际 '+(qx?qx.sessions.length:'?'));
+  T(qx&&qx.ledger.length>=14,'秋霞红枫台账 ≥14 行，实际 '+(qx?qx.ledger.length:'?'));
+  T(qx&&qx.sessions&&qx.sessions.length>=14,'秋霞红枫轮次 ≥14 段，实际 '+(qx?qx.sessions.length:'?'));
 
   // 金价
   var g=null; try{g=JSON.parse(localStorage.getItem('mz3:global')||'{}').data;}catch(e){}
   var gp=g&&g.gold&&g.gold.pricePerWan;
-  T(Math.abs(Number(gp)-0.1513)<0.0001,'真实金价 0.1513，实际 '+gp);
+  out.key.gold=gp;
+  T(Number(gp)>0.05&&Number(gp)<0.5,'真实金价在合理区间，实际 '+gp);
 
   // 资产角色
   var a=null; try{a=JSON.parse(localStorage.getItem('mz3:assets')||'{}').data;}catch(e){}

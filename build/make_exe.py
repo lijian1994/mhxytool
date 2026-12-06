@@ -24,7 +24,6 @@ CSC = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 STAGING = os.path.join(WS, "shots", "dist", "梦幻西游实用工具箱-复刻版.html")
 TEMPLATE = os.path.join(WS, "build", "template2.html")
 OCR_DIR = os.path.join(EXE_DIR, "ocr")
-RAPID_DIR = os.path.join(EXE_DIR, "ocr_rapid")
 OUT_DIR = os.path.join(EXE_DIR, "out")
 
 # 内置 OCR 资源：编译进 exe，运行时由宿主 /ocr/* 拦截返回，彻底去 CDN。
@@ -36,25 +35,6 @@ OCR_RESOURCES = [
     ("chi_sim.traineddata.gz",         "ocr_chi_sim.gz"),
 ]
 
-# r178 全量版 RapidOCR (PP-OCRv4 + ONNX Runtime wasm)：遍历 ocr_rapid/ 全部文件。
-# 嵌入资源名 = "rp_" + web相对路径(即 /ocr/ 之后的路径) 把 / 和 . 都换成 _。
-# MzToolbox.cs 用同一规则反查，见 RapidResourceName()。
-def rapid_resources():
-    out = []
-    if not os.path.isdir(RAPID_DIR):
-        return out
-    for root, dirs, files in os.walk(RAPID_DIR):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
-        for f in files:
-            if f.startswith("_test") or f.startswith("."):
-                continue
-            full = os.path.join(root, f)
-            rel = os.path.relpath(full, RAPID_DIR).replace("\\", "/")
-            res = "rp_" + rel.replace("/", "__").replace(".", "_")
-            out.append((full, res))
-    return out
-
-RAPID_RESOURCES = rapid_resources()
 OUT_EXE = os.path.join(OUT_DIR, "梦幻西游实用工具箱.exe")
 DESKTOP = r"F:\Desktop\梦幻西游工具\梦幻西游实用工具箱.exe"
 
@@ -196,15 +176,6 @@ def main():
             raise SystemExit("缺少内置 OCR 资源: " + fpath)
         cmd.append("/res:" + fpath + "," + resname)
         print("嵌入 OCR 资源: %s -> %s (%d 字节)" % (fname, resname, os.path.getsize(fpath)))
-    # r178 全量版 RapidOCR：所有资源必须齐全，缺一不可
-    if not RAPID_RESOURCES:
-        raise SystemExit("缺少全量版 RapidOCR 资源目录: " + RAPID_DIR)
-    rapid_total = 0
-    for fpath, resname in RAPID_RESOURCES:
-        cmd.append("/res:" + fpath + "," + resname)
-        rapid_total += os.path.getsize(fpath)
-    print("嵌入 RapidOCR 全量资源: %d 个文件, 共 %d 字节 (%.1f MB)" % (
-        len(RAPID_RESOURCES), rapid_total, rapid_total / 1048576.0))
     cmd += [
         os.path.join(EXE_DIR, "MzToolbox.cs"),
         ver_cs, tabs_cs,

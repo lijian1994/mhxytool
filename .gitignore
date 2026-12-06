@@ -1,5 +1,7 @@
 # 构建产物与临时文件
 shots/
+# 真实数据常驻副本（249MB，QA 克隆源，只本地保留不进仓库）
+qa_profile/
 build/exe/_sdk/
 build/exe/out/
 build/exe/_probe/
