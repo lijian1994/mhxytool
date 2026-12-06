@@ -473,6 +473,40 @@ def main():
         check("收支记账：选角色自动带出所属账号",
               r and r.get("acc") == "acc_test" and r.get("sel") == "char_test", r)
 
+        # 8) 双机同步：快照格式、方向锁、并集合并、tombstone 抑制复活
+        r = t.ev(r"""(function(){
+          var S = window.__mzSync; if(!S) return { loaded:false };
+          var snap = S.snapshot();
+          var base=[{id:'a',at:100,v:1},{id:'b',at:100,v:2}];
+          var extra=[{id:'a',at:200,v:9},{id:'c',at:50,v:3}];
+          var u = S.unionById(base,extra), m={};
+          u.forEach(function(x){ m[x.id]=x; });
+          var clean = S.applyTombstones([{id:'a',at:100},{id:'b',at:100}], {a:Date.now()});
+          // 方向锁：伪造一份更旧的对方快照，必须被拒绝
+          var nowSnap = S.snapshot(), old = JSON.parse(JSON.stringify(nowSnap));
+          old.lastWriteAt = nowSnap.lastWriteAt - 100000;
+          S.applyPull(JSON.stringify(old));
+          var statText = (document.getElementById('sync_stat')||{}).textContent || '';
+          return {
+            loaded:true,
+            snapLast: typeof snap.lastWriteAt === 'number' && snap.lastWriteAt > 0,
+            snapTomb: !!snap.domains.tombstones,
+            newerWins: m['a'] && m['a'].v === 9,
+            localKept: m['b'] && m['b'].v === 2,
+            extraAdded: m['c'] && m['c'].v === 3,
+            tombWorks: clean.length === 1 && clean[0].id === 'b',
+            configRemote: S.mergeOne('global',{gold:{p:1}},{gold:{p:9}}).gold.p === 9,
+            rejectOlder: statText.indexOf('已拒绝') >= 0
+          };
+        })()""")
+        check("双机同步：模块加载 + 快照带 lastWriteAt/tombstones",
+              r and r.get("loaded") and r.get("snapLast") and r.get("snapTomb"), r)
+        check("双机同步合并：同 id 取新、本地独有保留、对方新增并入、tombstone 抑制复活",
+              r and r.get("newerWins") and r.get("localKept") and r.get("extraAdded")
+              and r.get("tombWorks") and r.get("configRemote"), r)
+        check("双机同步防回档：本地比对方新时拉取被拒绝（代码层锁方向）",
+              r and r.get("rejectOlder"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

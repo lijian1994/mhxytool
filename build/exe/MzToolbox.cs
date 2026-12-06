@@ -833,13 +833,17 @@ namespace MzToolbox
                 case "TB|save|":  SaveTaskBoard(msg.Substring(8), false); break;
                 case "TBA|save|": SaveTaskBoard(msg.Substring(9), true); break;
                 case "LG|save|":  SaveLedgerFile(msg.Substring(8)); break;
+                case "SY|save|":  SaveSyncFile(msg.Substring(8)); break;
+                case "SY|pull|":  PullSyncFile(msg.Substring(8)); break;
+                case "SY|ping|":  PingPeer(msg.Substring(8)); break;
                 default: break;
             }
         }
 
         /* 按已知前缀长度倒序匹配，避免 "TB|save|" 被 "TB|" 抢先命中。 */
         private static readonly string[] MsgPrefixes = {
-            "TBA|save|", "TB|save|", "LG|save|", "SD|", "RM|", "ST|", "OC|"
+            "TBA|save|", "TB|save|", "LG|save|", "SY|save|", "SY|pull|", "SY|ping|",
+            "SD|", "RM|", "ST|", "OC|"
         };
         private static string PrefixOf(string msg)
         {
@@ -1006,6 +1010,121 @@ namespace MzToolbox
                 NotifyPage("TBERR|保存失败：" + ex.Message);
             }
         }
+
+        // 双机同步：本机快照写到 exe 旁的 mz3-sync.json（对方从共享文件夹读）
+        private void SaveSyncFile(string json)
+        {
+            try
+            {
+                string dir = Boot.ExeDir();
+                if (string.IsNullOrEmpty(dir)) dir = Boot.RootDir;
+                string path = Path.Combine(dir, "mz3-sync.json");
+                // 先写临时文件再替换，避免对方读到半截 JSON
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                File.Copy(tmp, path, true);
+                File.Delete(tmp);
+                NotifyPage("SYOK|已写入 " + path);
+            }
+            catch (Exception ex)
+            {
+                NotifyPage("SYERR|同步文件写入失败：" + ex.Message);
+            }
+        }
+
+        // 探测主机是否可达：Ping 3 秒超时。UNC 路径自动提取主机名，也可直接传 IP/机器名。
+        private bool PeerAlive(string hostName)
+        {
+            if (string.IsNullOrEmpty(hostName)) return true;   // 本机路径无需探测
+            try
+            {
+                using (var ping = new System.Net.NetworkInformation.Ping())
+                {
+                    var reply = ping.Send(hostName, 3000);
+                    return (reply != null && reply.Status == System.Net.NetworkInformation.IPStatus.Success);
+                }
+            }
+            catch { return false; }
+        }
+        private static string HostOfPath(string path)
+        {
+            if (string.IsNullOrEmpty(path) || !path.StartsWith("\\\\", StringComparison.Ordinal)) return null;
+            string rest = path.Substring(2);
+            int slash = rest.IndexOfAny(new char[] { '\\', '/' });
+            return slash > 0 ? rest.Substring(0, slash) : rest;
+        }
+
+        // 页面「检测开机」按钮：只 ping，不读文件
+        private void PingPeer(string host)
+        {
+            host = (host ?? "").Trim();
+            if (string.IsNullOrEmpty(host)) { NotifyPage("SYPING|0|未填对方 IP/主机名"); return; }
+            bool alive = PeerAlive(host);
+            NotifyPage(alive ? ("SYPING|1|" + host + " 在线")
+                             : ("SYPING|0|" + host + " 未开机或 IP 输入错误"));
+        }
+
+        // 双机同步：读对方共享路径的 mz3-sync.json，回传页面合并。
+        // 对方没开机时 UNC 的 File.Exists/ReadAllText 会阻塞到 SMB 超时（可达 20s+），
+        // 先 ping 判定，再放后台线程 + 8 秒硬超时，界面不卡死。
+        private void PullSyncFile(string path)
+        {
+            path = (path ?? "").Trim();
+            if (string.IsNullOrEmpty(path)) { NotifyPage("SYERR|未设置对方同步文件路径"); return; }
+
+            string hostName = HostOfPath(path);
+            if (!string.IsNullOrEmpty(hostName) && !PeerAlive(hostName))
+            {
+                NotifyPage("SYERR|对方电脑未开机或网络不可达（" + hostName + "），请等对方开机后再拉取");
+                return;
+            }
+
+            // 主机可达但文件读取仍可能慢（共享未起来/路径错）：后台线程 + 8 秒硬超时，界面不卡死。
+            // 用请求序号防串：旧请求的回传/超时若发现序号已变，就丢弃，避免多次点击互相干扰。
+            long seq = System.Threading.Interlocked.Increment(ref syncPullSeq);
+            syncPullDone = false;
+            Task.Run(() =>
+            {
+                string result = null;
+                try
+                {
+                    if (!File.Exists(path))
+                        result = "SYERR|对方同步文件不存在：" + path;
+                    else
+                    {
+                        var fi = new FileInfo(path);
+                        if (fi.Length > 10 * 1024 * 1024)
+                            result = "SYERR|同步文件超过 10MB，拒绝读取";
+                        else
+                            result = "SYDATA|" + File.ReadAllText(path, Encoding.UTF8);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result = "SYERR|对方同步文件读取失败：" + ex.Message;
+                }
+                string final = result;
+                PostUi(delegate
+                {
+                    if (seq == syncPullSeq && final != null)
+                    {
+                        syncPullDone = true;           // 先置完成，超时任务就不再回传
+                        NotifyPage(final);
+                    }
+                });
+            });
+            Task.Run(async () =>
+            {
+                await Task.Delay(8000);
+                PostUi(delegate
+                {
+                    if (seq == syncPullSeq && !syncPullDone)
+                        NotifyPage("SYERR|读取对方文件超时，请确认共享文件夹已开启、路径正确");
+                });
+            });
+        }
+        private long syncPullSeq = 0;
+        private volatile bool syncPullDone = false;
 
         // 收支记账导出：写到 exe 旁边的 JSON
         private void SaveLedgerFile(string json)
