@@ -540,6 +540,47 @@ def main():
                  and r.get("fromQuoted","").endswith("共享主机32G\\mz3-sync.json")
         check("路径容错：填 exe 路径/文件夹/带引号均自动定位 mz3-sync.json", expect, r)
 
+        # 8d) r218：拉取后数据不全 / UI 与标签排序被覆盖的回归
+        r = t.ev(r"""(function(){
+          var S=window.__mzSync; if(!S) return {loaded:false};
+          var la={chars:[{id:'c1',name:'本地号',at:100},{id:'c2',name:'仅本地',at:100}],
+                  accounts:[{id:'a1',at:100}],servers:[{id:'s1',at:100}],seq:3};
+          var ra={chars:[{id:'c1',name:'对方号',at:200},{id:'c3',name:'仅对方',at:200}],
+                  accounts:[{id:'a2',at:200}],servers:[{id:'s2',at:200}],seq:2};
+          var ma=S.mergeOne('assets',la,ra), am={}; ma.chars.forEach(function(x){am[x.id]=x;});
+          var ls={pages:[{id:'p0',sessions:[],ledger:[]},{id:'p1',sessions:[{id:'s1',at:1}],ledger:[]}],activeId:'p1'};
+          var rs={pages:[{id:'p1',sessions:[{id:'s2',at:2}],ledger:[]},{id:'p2',sessions:[],ledger:[]}],
+                  activeId:'p2',migrated:true};
+          var ms=S.mergeOne('syPages',ls,rs), pm={}, sm={};
+          ms.pages.forEach(function(p){pm[p.id]=p;});
+          (pm.p1&&pm.p1.sessions||[]).forEach(function(x){sm[x.id]=1;});
+          var ul={tabUsage:{ledger:9},lastTab:'shouyi'}, ur={tabUsage:{about:99},lastTab:'about'};
+          var uk=S.mergeOne('ui',ul,ur);
+          var key='__mzSyncLegacyTest';
+          try{localStorage.setItem(key,'local-old');}catch(e){}
+          S.applyLegacy({legacy:(function(){var o={};o[key]='remote-new';return o;})()},true);
+          var freshLegacy=(localStorage.getItem(key)==='remote-new');
+          try{localStorage.setItem(key,'local-newer');}catch(e){}
+          S.applyLegacy({legacy:(function(){var o={};o[key]='remote-plain';return o;})()},false);
+          var nonFreshKept=(localStorage.getItem(key)==='local-newer');
+          try{localStorage.removeItem(key);}catch(e){}
+          var tl=[{id:'t1',name:'本地',at:100}], tr=[{id:'t2',name:'对方',at:200}];
+          var mt=S.mergeOne('types',tl,tr), tm={}; mt.forEach(function(x){tm[x.id]=1;});
+          return {loaded:true,
+            assetRemoteWins:!!am['c1']&&am['c1'].name==='对方号',
+            assetLocalKept:!!am['c2'], assetRemoteAdded:!!am['c3'], assetSeqMax:ma.seq===3,
+            pageLocalKept:!!pm['p0'], pageRemoteAdded:!!pm['p2'],
+            sessionMerged:!!sm['s1']&&!!sm['s2'],
+            uiKept:uk===ul&&uk.tabUsage.ledger===9,
+            freshLegacy:!!freshLegacy, nonFreshKept:!!nonFreshKept,
+            typesMerged:!!tm['t1']&&!!tm['t2']};
+        })()""")
+        check("同步 r218：assets/syPages/types 并集合并、ui 不覆盖、旧键首次整盘落地",
+              r and r.get("loaded") and r.get("assetRemoteWins") and r.get("assetLocalKept")
+              and r.get("assetRemoteAdded") and r.get("assetSeqMax") and r.get("pageLocalKept")
+              and r.get("pageRemoteAdded") and r.get("sessionMerged") and r.get("uiKept")
+              and r.get("freshLegacy") and r.get("nonFreshKept") and r.get("typesMerged"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)
