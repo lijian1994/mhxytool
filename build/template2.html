@@ -799,7 +799,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r218</div>
+        <div class="ver">V5.4 · r219</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -6216,6 +6216,7 @@ window.SYPages = (function(){
       本机数据每次改动后，自动写入 exe 旁的 <b>mz3-sync.json</b>。在另一台机器填这个文件的网络路径（如 <b>\\主机32G\共享主机32G\mz3-sync.json</b>），点「拉取」把对方数据合并过来。
       <br><b>方向由代码锁定：只有数据较旧的一方才能拉取较新的一方；本地已是最新时按钮会拒绝，不存在覆盖回档。</b>
       <br>页面顺序、当前页签、折叠状态属于本机界面偏好，不随数据同步；角色/账号/账本/分页/旧键数据会完整合并。
+      <br><b>注意：</b>删掉 mz3-sync.json 只是删交换文件，<b>不会清空本机数据</b>。本机数据存在 exe 旁的 <b>MzToolbox/data</b>；要重新初始化，先关掉 exe，再删除整个 <b>MzToolbox</b> 文件夹后重开。
     </div>
     <div class="row" style="margin-top:9px">
       <input type="text" id="sync_peer_host" placeholder="对方 IP 或机器名（如 192.168.1.5），拉取时自动检测，不通会提示" style="flex:1;min-width:190px">
@@ -6469,7 +6470,10 @@ window.SYPages = (function(){
     var repair=!fresh&&needsRepair(snapLocal,rem);
     var full=fresh||repair;
     /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘 / 一次性残缺修复除外） */
-    if(!full && lLast>=rLast){ stat('已拒绝：本地不比对方旧（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'），无需拉取'); return; }
+    if(!full && lLast>=rLast){
+      stat('已拒绝：本地比对方新（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'）。防回档规则：删 json 不清空本机数据；要重新初始化请关掉 exe 后删除 exe 旁的 MzToolbox 文件夹再开；要保留本机新数据请到对方机器拉取。');
+      return;
+    }
     var tombs=rem.domains.tombstones||{}, modeText=full?'整盘导入':'合并';
     applying=true;
     try{
