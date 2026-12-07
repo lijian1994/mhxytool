@@ -3,7 +3,7 @@
 
 用法：
     python build\\make_exe.py            # 编译（要求 shots\\dist 里的产物已是最新）
-    python build\\make_exe.py --publish  # 编译并铺到桌面
+    python build\\make_exe.py --publish  # 编译并铺到两台机器的共享目录（桌面目录不再更新）
 
 产物：build\\exe\\out\\梦幻西游实用工具箱.exe
 依赖：.NET Framework 4.x 自带 csc.exe + build\\exe\\_sdk 里的 WebView2 SDK
@@ -36,7 +36,12 @@ OCR_RESOURCES = [
 ]
 
 OUT_EXE = os.path.join(OUT_DIR, "梦幻西游实用工具箱.exe")
-DESKTOP = r"F:\Desktop\梦幻西游工具\梦幻西游实用工具箱.exe"
+
+# 热更新目标：本机共享文件夹 + 对方共享文件夹。桌面「梦幻西游工具」目录不再更新。
+PUBLISH_TARGETS = [
+    r"F:\共享主机32G\梦幻西游实用工具箱.exe",
+    r"\\192.168.1.5\共享主机2\梦幻工具箱\梦幻西游实用工具箱.exe",
+]
 
 
 def emit(text):
@@ -193,14 +198,15 @@ def main():
     print("大小: %d 字节 (%.2f MB)  sha=%s" % (size, size / 1048576.0, sha(OUT_EXE)[:12]))
 
     if "--publish" in sys.argv:
-        # exe 会优先加载同级的 index.html；留着它会让成品跑旧页面，发布前先拦住
-        stray = os.path.join(os.path.dirname(DESKTOP), "index.html")
-        if os.path.isfile(stray) and "--force" not in sys.argv:
-            raise SystemExit(
-                "目标目录里有 index.html：%s\n"
-                "exe 启动时会优先用它，发布出去等于发旧页面。\n"
-                "先删掉它（或改名），确认要这样发再加 --force。" % stray)
-        publish_hotswap(OUT_EXE, DESKTOP)
+        for dst in PUBLISH_TARGETS:
+            # exe 会优先加载同级的 index.html；留着它会让成品跑旧页面，发布前先拦住
+            stray = os.path.join(os.path.dirname(dst), "index.html")
+            if os.path.isfile(stray) and "--force" not in sys.argv:
+                raise SystemExit(
+                    "目标目录里有 index.html：%s\n"
+                    "exe 启动时会优先用它，发布出去等于发旧页面。\n"
+                    "先删掉它（或改名），确认要这样发再加 --force。" % stray)
+            publish_hotswap(OUT_EXE, dst)
     return 0
 
 
