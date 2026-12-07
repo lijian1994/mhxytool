@@ -623,6 +623,41 @@ def main():
               and r.get("rowNewest") and r.get("otherKept") and r.get("cardOne")
               and r.get("cardMax") and r.get("ledgerOne") and r.get("ledgerNewest"), r)
 
+        # 8f) r221：校准日 = 结算日不重复扣点；校准后新增消费照常扣；补录历史校准维持日期口径
+        r = t.ev(r"""(function(){
+          var P=window.MZPoints; if(!P||!P.balance) return {loaded:false};
+          var NS='mz3:', pre={};
+          ['calibs','topups','sessions','assets','syPages'].forEach(function(d){
+            pre[d]=localStorage.getItem(NS+d);
+          });
+          function set(d,v){ localStorage.setItem(NS+d,JSON.stringify({v:3,at:Date.now(),data:v})); }
+          var chars=[{id:'c1',accountId:'a1'},{id:'c2',accountId:'a2'}];
+          set('assets',{chars:chars,accounts:[],servers:[],seq:1});
+          function run(cs,ss,pages){
+            set('calibs',cs); set('topups',[]); set('sessions',ss); set('syPages',pages||{pages:[]});
+            return P.balance('a1');
+          }
+          var calibToday={id:'c1796606968832459',accountId:'a1',at:'2026-12-07',points:23};
+          /* 昨晚 02:26 结算，at 也是 12-07：校准在前(09:29)，这笔不能扣 */
+          var night={id:'s_sy_x_c1',charId:'c1',at:'2026-12-07',hours:16.785,roundId:'sy_x',source:'auto'};
+          var pagesNight={pages:[{id:'p1',sessions:[{id:'sy_x',start:1000,end:1796540778926}],ledger:[]}]};
+          var before=run([calibToday],[night],pagesNight);
+          /* 校准之后新挂的一轮：end 晚于校准时刻，必须扣 ceil(2h*6)=12 */
+          var after={id:'s_sy_y_c1',charId:'c1',at:'2026-12-07',hours:2,roundId:'sy_y',source:'auto'};
+          var pagesAfter={pages:[{id:'p1',sessions:[{id:'sy_y',start:1,end:1796606969000}],ledger:[]}]};
+          var afterVal=run([calibToday],[night,after],pagesAfter);
+          /* 补录历史校准：校准 at=12-01 但写入时刻是今天，应退回日期口径照常扣 */
+          var backfill={id:'c1796606968832459',accountId:'a1',at:'2026-12-01',points:50};
+          var backVal=run([backfill],[night],pagesNight);
+          Object.keys(pre).forEach(function(d){
+            if(pre[d]===null) localStorage.removeItem(NS+d); else localStorage.setItem(NS+d,pre[d]);
+          });
+          return {loaded:true, before:before, after:afterVal, backfill:backVal};
+        })()""")
+        check("余额 r221：校准日=结算日不重复扣、校准后新消费照扣、补录历史维持日期口径",
+              r and r.get("loaded") and r.get("before")==23
+              and r.get("after")==11 and r.get("backfill")==50-101, r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

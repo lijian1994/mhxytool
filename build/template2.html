@@ -747,20 +747,56 @@ window.MZPoints = (function(){
     var a = all(d).filter(function(x){ return x.id !== id; });
     MZ3.write(d, a);
   }
-  /* 余额 = 最新校准点 + 校准当日及之后的充值×10 − 每条在线记录向上取整的小时×6 */
+  /* r221：时刻级口径。校准点填的是当时游戏里的实际余额，已经含了此前所有扣点；
+     只能扣「校准时刻之后」的在线记录。原先按日期比（at >= baseAt），
+     一旦校准日和结算日撞在同一天（凌晨结算、早上校准），校准前那笔会被重复扣。 */
+  function idMs(id){
+    var m=/^[cts](\d{13})/.exec(String(id||''));
+    return m?Number(m[1]):0;
+  }
+  function dayOfMs(ts){
+    var d=new Date(ts);
+    return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2);
+  }
+  function roundEndMap(){
+    var m={};
+    try{
+      var sp=MZ3.read('syPages')||{}, ps=sp.pages||[];
+      ps.forEach(function(p){
+        ((p&&p.sessions)||[]).forEach(function(r){
+          if(r&&r.id&&Number(r.end)>0) m[r.id]=Number(r.end);
+        });
+      });
+    }catch(e){}
+    return m;
+  }
+  /* 余额 = 最新校准点 + 校准当日及之后的充值×10 − 校准时刻之后每条在线记录向上取整的小时×6
+     r221：在线记录时刻优先取所属轮次 end，其次旧 id 内的 Date.now()；
+     两者都取不到才退回严格日期比较（d > baseAt），老数据行为不变。 */
   function balance(accountId){
     if(!accountId) return 0;
     var cs = all('calibs').filter(function(x){ return x.accountId === accountId; })
       .sort(function(a,b){ return String(a.at||'').localeCompare(String(b.at||''))
         || String(a.id||'').localeCompare(String(b.id||'')); });
-    var baseAt = cs.length ? String(cs[cs.length-1].at||'') : '';
-    var bal = cs.length ? (Number(cs[cs.length-1].points) || 0) : 0;
+    var base = cs.length ? cs[cs.length-1] : null;
+    var baseAt = base ? String(base.at||'') : '';
+    /* 只有校准日期 = 写入日期（当天校准）才用时刻；补录历史校准退回日期口径，避免漏扣。 */
+    var rawTs = base ? idMs(base.id) : 0;
+    var baseTs = (rawTs && dayOfMs(rawTs) === baseAt) ? rawTs : 0;
+    var bal = base ? (Number(base.points)||0) : 0;
+    var ends = baseTs ? roundEndMap() : null;
     all('topups').forEach(function(x){
       if(x.accountId === accountId && String(x.at||'') >= baseAt) bal += (Number(x.amount)||0) * 10;
     });
     all('sessions').forEach(function(x){
-      if(acctOfChar(x.charId) === accountId && String(x.at||'') >= baseAt)
-        bal -= Math.ceil((Number(x.hours)||0) * 6);   /* 按秒计时，扣点整点向上取整，不产生小数余额 */
+      if(acctOfChar(x.charId) !== accountId) return;
+      var d = String(x.at||''), ok;
+      if(!baseTs) ok = d >= baseAt;                        /* 旧校准无毫秒：维持原日期口径 */
+      else {
+        var ts = Number((x.roundId && ends && ends[x.roundId]) || 0) || idMs(x.id);
+        ok = ts ? (ts > baseTs) : (d > baseAt);            /* 有时刻按时刻，无时刻按严格日期 */
+      }
+      if(ok) bal -= Math.ceil((Number(x.hours)||0) * 6);   /* 向上取整，不产生小数余额 */
     });
     return bal;
   }
@@ -801,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r220</div>
+        <div class="ver">V5.4 · r221</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
