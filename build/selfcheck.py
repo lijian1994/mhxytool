@@ -713,6 +713,47 @@ def main():
               r and r.get("loaded") and r.get("flagged") and r.get("revive")
               and r.get("tombCleared") and r.get("c5Back") and r.get("c6Back") and r.get("c20Kept"), r)
 
+        # 8i) r224：本机已写过 r223 一次性 flag（上次没救回角色），仍必须幂等放行修复
+        r = t.ev(r"""(function(){
+          try{
+            var S=window.__mzSync; if(!S||!S.needsRevive||!S.tombstone) return {loaded:false};
+            var now=Date.now();
+            var sf=localStorage.getItem('mz3:syncRepairR223');
+            var st=localStorage.getItem('mz3:tombstones');
+            var si=localStorage.getItem('mz3:_syncIds');
+            localStorage.setItem('mz3:syncRepairR223','1');   /* 旧版本写过的标记 */
+            /* 本机：s1 的 5 个角色全丢，但挂机页 charTimers 仍引用 c5；对方角色+墓碑并存 */
+            var local={meta:{assets:now,syPages:now},domains:{
+              assets:{chars:[{id:'c20'}],accounts:[],servers:[{id:'s1',syCharId:'c5'}]},
+              syPages:{pages:[{id:'p1',charId:'',charTimers:[{id:'c5'},{id:'c6'}],sessions:[],ledger:[]}],activeId:'p1'},
+              tombstones:{}}};
+            var remote={meta:{assets:now-5000,syPages:now-5000},domains:{
+              assets:{chars:[{id:'c5'},{id:'c6'},{id:'c20'}],accounts:[],servers:[{id:'s1',syCharId:'c5'}]},
+              syPages:{pages:[{id:'p1',charId:'c5',charTimers:[{id:'c5'},{id:'c6'}],sessions:[],ledger:[]}],activeId:'p1'},
+              tombstones:{c5:now-1000,c6:now-1000}}};
+            var revive=S.needsRevive(local,remote);   /* 必须为 true，flag 不该再挡 */
+            var clean={domains:{
+              assets:{chars:[{id:'c5'},{id:'c6'},{id:'c20'}],servers:[{id:'s1',syCharId:'c5'}]},
+              syPages:{pages:[{id:'p1',charId:'c5',charTimers:[{id:'c5'},{id:'c6'}],sessions:[],ledger:[]}]},
+              tombstones:{}}};
+            var stable=!S.needsRevive(clean,clean);   /* 修好后条件自然消失 */
+            /* 源头验证：活跃角色不能被 tombstone() 记墓碑 */
+            localStorage.setItem('mz3:assets',JSON.stringify({v:3,at:now,data:local.domains.assets}));
+            localStorage.setItem('mz3:syPages',JSON.stringify({v:3,at:now,data:local.domains.syPages}));
+            localStorage.setItem('mz3:_syncIds',JSON.stringify({v:3,at:now,data:{}}));
+            localStorage.setItem('mz3:tombstones',JSON.stringify({v:3,at:now,data:{}}));
+            S.tombstone();
+            var tm=JSON.parse(localStorage.getItem('mz3:tombstones')||'{}').data||{};
+            var guarded=!tm['c5']&&!tm['c6'];
+            if(sf===null) localStorage.removeItem('mz3:syncRepairR223'); else localStorage.setItem('mz3:syncRepairR223',sf);
+            if(st===null) localStorage.removeItem('mz3:tombstones'); else localStorage.setItem('mz3:tombstones',st);
+            if(si===null) localStorage.removeItem('mz3:_syncIds'); else localStorage.setItem('mz3:_syncIds',si);
+            return {loaded:true,revive:revive,stable:stable,guarded:guarded,tombs:Object.keys(tm)};
+          }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
+        })()""")
+        check("同步 r224：旧标记已消耗仍幂等放行，墓碑不再误标活跃角色",
+              r and r.get("loaded") and r.get("revive") and r.get("stable") and r.get("guarded"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

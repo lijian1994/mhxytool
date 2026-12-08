@@ -8,6 +8,7 @@ build/exe/_probe/
 build/exe/_probe_cs/
 build/exe/payload.html
 build/exe/_ver.cs
+build/exe/_tabs.cs
 _archive/
 __pycache__/
 *.pyc

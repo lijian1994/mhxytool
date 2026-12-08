@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r223</div>
+        <div class="ver">V5.4 · r224</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -6325,16 +6325,29 @@ window.SYPages = (function(){
     if(v.id) set[v.id]=1;
     Object.keys(v).forEach(function(k){ if(k!=='id') collectIds(v[k],set); });
   }
-  /* 自动删除标记：写入后对比基线 id 集合，消失的记入 tombstones（一处 hook 覆盖所有删除） */
+  /* 自动删除标记：写入后对比基线 id 集合，消失的记入 tombstones（一处 hook 覆盖所有删除）
+     r224：被 assets.syCharId / syPages.charId / charTimers / sessions / ledger 引用的 id
+     是「活跃角色」，永远不能记墓碑；已经误标的就地清除，否则下次拉取会被 applyTombstones 抹掉。 */
   function tombstone(){
     try{
       var prev=MZ3.read('_syncIds',{})||{}, cur={}, tombs=MZ3.read('tombstones',{})||{}, changed=false;
+      var live={};
       (DOMAINS||[]).forEach(function(d){
         if(d==='_syncIds'||d==='tombstones'||SKIP_DOMAINS[d]) return;
-        var ids={}; collectIds(MZ3.read(d,{}),ids); cur[d]=ids;
-        var old=prev[d]||{};
-        Object.keys(old).forEach(function(id){ if(!ids[id]){ tombs[id]=Date.now(); changed=true; } });
+        var data=MZ3.read(d,{}), ids={}; collectIds(data,ids); cur[d]=ids;
+        if(d==='assets'||d==='syPages'){
+          var one={domains:{}}; one.domains[d]=data;
+          var refs=activeRefIds(one);
+          Object.keys(refs).forEach(function(id){ live[id]=1; });
+        }
       });
+      Object.keys(cur).forEach(function(d){
+        var old=prev[d]||{};
+        Object.keys(old).forEach(function(id){
+          if(!cur[d][id] && !live[id]){ tombs[id]=Date.now(); changed=true; }
+        });
+      });
+      Object.keys(live).forEach(function(id){ if(tombs[id]){ delete tombs[id]; changed=true; } });
       if(changed) MZ3.write('tombstones',tombs);
       MZ3.write('_syncIds',cur);
     }catch(e){}
@@ -6480,6 +6493,8 @@ window.SYPages = (function(){
     var L=(rem&&rem.legacy)||{};
     Object.keys(L).forEach(function(k){
       if(k==='mz.lastTab') return;           /* 跟 ui 一样属于本机界面偏好 */
+      /* r224：一次性修复标记不能跨机传播，否则对方也会被旧标记挡住自愈 */
+      if(k==='mz3:syncRepairR218'||k==='mz3:syncRepairR223') return;
       var rv=L[k], lv=null;
       try{ lv=localStorage.getItem(k); }catch(e){}
       if(fresh||lv===null||lv===undefined){ try{ localStorage.setItem(k,rv); }catch(e){} return; }
@@ -6584,22 +6599,23 @@ window.SYPages = (function(){
     });
     return set;
   }
-  /* r223：识别「墓碑误删活跃角色 / 本机角色是对方真子集」的残缺盘，放行一次修复拉取。
-     用独立 flag，避免和历史 R218 修复标记互相顶掉。 */
+  /* r224：识别「墓碑误删活跃角色 / 本机角色是对方真子集」的残缺盘，放行修复拉取。
+     不再用一次性 flag：上次 r223 的 flag 在「未真正救回角色」时就被消耗，
+     导致之后方向锁永远挡住救命拉取。改为幂等——只要残缺条件还在就放行，
+     角色补齐、墓碑清掉后条件自然消失，不会反复触发。 */
   function needsRevive(snapLocal,rem){
-    var flag=NS+'syncRepairR223';
-    try{ if(localStorage.getItem(flag)) return false; }catch(e){ return false; }
     var ld=(snapLocal&&snapLocal.domains)||{}, rd=(rem&&rem.domains)||{};
-    var active=activeRefIds(snapLocal);
-    var lt=ld.tombstones||{};
-    var mis=Object.keys(lt).some(function(id){ return !!active[id]; });
+    var active=activeRefIds(snapLocal), ractive=activeRefIds(rem);
+    Object.keys(ractive).forEach(function(id){ active[id]=1; });
+    var lt=ld.tombstones||{}, rt=rd.tombstones||{};
+    var tombs={}; Object.keys(lt).forEach(function(k){ tombs[k]=1; });
+    Object.keys(rt).forEach(function(k){ tombs[k]=1; });
+    var mis=Object.keys(tombs).some(function(id){ return !!active[id]; });
     var la=(Array.isArray((ld.assets||{}).chars)?(ld.assets||{}).chars:[]);
     var ra=(Array.isArray((rd.assets||{}).chars)?(rd.assets||{}).chars:[]);
     var lids={}; la.forEach(function(c){ if(c&&c.id) lids[c.id]=1; });
     var missing=ra.filter(function(c){ return c&&c.id&&!lids[c.id]&&active[c.id]; });
-    if(!mis&&!missing.length) return false;
-    try{ localStorage.setItem(flag,'1'); }catch(e){}
-    return true;
+    return !!(mis||missing.length);
   }
   function applyPull(json){
     var rem;
@@ -6619,6 +6635,8 @@ window.SYPages = (function(){
        否则本机被误删角色后时间戳反而更新，方向锁会把「救命的拉取」挡在门外。 */
     var revive=!fresh&&!repair&&needsRevive(snapLocal,rem);
     var full=fresh||repair;
+    /* r224：清掉 r223 遗留的一次性标记（本机旧版本写过），避免误判或再同步给对方 */
+    try{ localStorage.removeItem(NS+'syncRepairR223'); }catch(e){}
     /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘 / 一次性残缺修复 / 墓碑误删修复除外） */
     if(!full && !revive && lLast>=rLast){
       stat('已拒绝：本地比对方新（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'）。防回档规则：删 json 不清空本机数据；要重新初始化请关掉 exe 后删除 exe 旁的 MzToolbox 文件夹再开；要保留本机新数据请到对方机器拉取。');
@@ -6778,6 +6796,7 @@ window.SYPages = (function(){
                     metaLast:metaLast, bizDomainAt:bizDomainAt,
                     activeRefIds:activeRefIds, needsRevive:needsRevive,
                     applyLegacy:applyLegacy, needsRepair:needsRepair,
+                    tombstone:tombstone,
                     flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
 </script>
