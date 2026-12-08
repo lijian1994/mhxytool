@@ -658,6 +658,28 @@ def main():
               r and r.get("loaded") and r.get("before")==23
               and r.get("after")==11 and r.get("backfill")==50-101, r)
 
+        # 8g) r222：方向锁用业务真实时间，界面/启动写入刷新 at 不误判本机更新
+        r = t.ev(r"""(function(){
+          try{
+            var S=window.__mzSync; if(!S||!S.metaLast) return {loaded:false,why:'no api'};
+            var now=Date.now();
+            /* 本机：syPages.at 被启动刷到最新，但业务数据只到 9000 */
+            var a={meta:{ui:now,_syncIds:now,global:now,syPages:now,assets:9000},
+                   domains:{syPages:{pages:[{id:'p1',sessions:[{id:'s1',end:9000}],ledger:[],roundAlchemy:[]}]}}};
+            /* 对方：syPages.at 更早，但业务数据到 20000（昨晚结算） */
+            var b={meta:{ui:now-1,_syncIds:now-1,global:now-1,syPages:now-60000,assets:8000},
+                   domains:{syPages:{pages:[{id:'p1',sessions:[{id:'s1',end:20000}],ledger:[],roundAlchemy:[]}]}}};
+            var l=S.metaLast(a), rr=S.metaLast(b);
+            return {loaded:true, local:l, remote:rr, allowPull:rr>l,
+                    uiIgnored:S.bizDomainAt('ui',a,now)===0,
+                    globalIgnored:S.bizDomainAt('global',a,now)===0,
+                    syBiz:S.bizDomainAt('syPages',a,now)===9000};
+          }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
+        })()""")
+        check("同步 r222：方向锁按业务真实时间，界面/启动刷新 at 不挡拉取",
+              r and r.get("loaded") and r.get("allowPull") and r.get("uiIgnored")
+              and r.get("globalIgnored") and r.get("syBiz"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

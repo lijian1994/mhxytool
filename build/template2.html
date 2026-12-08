@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r221</div>
+        <div class="ver">V5.4 · r222</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3270,7 +3270,11 @@ window.SYPages = (function(){
         changed = true;
       }else{
         Object.keys(derived).forEach(function(k){
-          if(p[k] !== derived[k]){ p[k] = derived[k]; changed = true; }
+          var old=p[k], val=derived[k];
+          /* r222：数字字段历史上有字符串形态（'109' vs 109），严格不等会让每次启动都判成
+             变化，把 syPages.at 刷成启动时间，方向锁误判本机更新、拒绝拉取。数值归一后再比。 */
+          if(typeof val === 'number' && old !== '' && old !== null && old !== undefined && !isNaN(Number(old))) old = Number(old);
+          if(old !== val){ p[k] = val; changed = true; }
         });
       }
     });
@@ -6335,13 +6339,33 @@ window.SYPages = (function(){
       MZ3.write('_syncIds',cur);
     }catch(e){}
   }
-  /* r218：ui（界面偏好）和 _syncIds（每次写都刷新的内部基线）不参与新旧判断。
-     否则只点了几下标签就会让本机「看起来更新」，把真正的新数据挡在门外。 */
+  /* r222：用「业务真实时间」判新旧，不用每次 MZ3.write 的 at。
+     界面点击、派生字段重算会反复刷 at，但那不是数据变化；旧版还把 syPages.at
+     刷成启动时间，导致本机被误判为更新、永远拉不了对方。
+     - ui / _syncIds / global：界面偏好、内部基线、金价配置，均不参与判断
+     - syPages：取页内 sessions/ledger/roundAlchemy 的 end/at 最大值
+     - 其余域：仍用域 at（真实编辑才会写） */
+  function bizDomainAt(name,snap,raw){
+    if(name==='ui'||name==='_syncIds'||name==='global') return 0;
+    if(name==='syPages'){
+      var d=(snap&&snap.domains&&snap.domains.syPages)||{};
+      var pages=Array.isArray(d.pages)?d.pages:[], last=0;
+      ['sessions','ledger','roundAlchemy'].forEach(function(k){
+        pages.forEach(function(p){
+          (Array.isArray(p&&p[k])?p[k]:[]).forEach(function(r){
+            var t=Number(r&&(r.end||r.at||r.updated))||0;
+            if(t>last) last=t;
+          });
+        });
+      });
+      return last;
+    }
+    return Number(raw)||0;
+  }
   function metaLast(snap){
     var m=(snap&&snap.meta)||{}, last=0;
     Object.keys(m).forEach(function(d){
-      if(d==='ui'||d==='_syncIds') return;
-      var v=Number(m[d])||0; if(v>last) last=v;
+      var v=bizDomainAt(d,snap,m[d]); if(v>last) last=v;
     });
     return last || Number(snap&&snap.lastWriteAt) || 0;
   }
@@ -6573,7 +6597,10 @@ window.SYPages = (function(){
       }else{
         Object.keys(rem.domains).forEach(function(name){
           if(SKIP_DOMAINS[name]||name==='tombstones'||name==='_syncIds') return;
-          var rm=(rem.meta&&rem.meta[name])||0, lm=rawAt(name);
+          /* r222：逐域比较也用业务真实时间，与方向锁同口径；否则 syPages.at 被刷后
+             即使放行拉取，合并时仍会判「本机较新」而跳过对方的新结算数据。 */
+          var rm=bizDomainAt(name,rem,(rem.meta&&rem.meta[name])||0);
+          var lm=bizDomainAt(name,snapLocal,rawAt(name));
           var v=(rm>lm) ? mergeOne(name,MZ3.read(name,{}),rem.domains[name]) : MZ3.read(name,{});
           MZ3.write(name,applyTombstones(v,tombs));
         });
@@ -6696,6 +6723,7 @@ window.SYPages = (function(){
   window.__mzSync={ snapshot:snapshot, applyPull:applyPull, mergeOne:mergeOne,
                     applyTombstones:applyTombstones, unionById:unionById, stat:stat,
                     unionBiz:unionBiz, bizKey:bizKey,
+                    metaLast:metaLast, bizDomainAt:bizDomainAt,
                     applyLegacy:applyLegacy, needsRepair:needsRepair,
                     flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
@@ -11096,12 +11124,15 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
     const gin = $('g_price');
     if(gin) gin.textContent = window.__priceText ? window.__priceText(p) : (p ? p.toFixed(4) : '—');
     if(sv){
-      const g = (MZ3.read('global') || {}).gold || {};
-      g.pricePerWan = p;
-      g.serverId = sv.id;
-      g.fee = (g.fee === undefined || g.fee === null) ? MZ.CONFIG.DEFAULT_FEE : g.fee;
-      MZ3.write('global', { gold: g });
-      const u = MZ3.read('ui') || {}; u.curServer = sv.id; MZ3.write('ui', u);
+      const whole = MZ3.read('global') || {};
+      const oldGold = whole.gold || {};
+      const g = { pricePerWan: p, serverId: sv.id,
+                  fee: (oldGold.fee === undefined || oldGold.fee === null) ? MZ.CONFIG.DEFAULT_FEE : oldGold.fee };
+      /* r222：内容没变就不写。原来每次启动/切页都无条件写 global + ui，把 global.at 刷成
+         当前时间，方向锁据此判本机更新、拒绝拉取。ui 也只在真正变化时写。 */
+      if(JSON.stringify(oldGold) !== JSON.stringify(g)) MZ3.write('global', { gold: g });
+      const u = MZ3.read('ui') || {};
+      if(u.curServer !== sv.id){ u.curServer = sv.id; MZ3.write('ui', u); }
     }
     if(window.MZ3PaintGold) { try{ window.MZ3PaintGold(); }catch(e){} }
     if(window.syCalc) { try{ syCalc(); }catch(e){} }
