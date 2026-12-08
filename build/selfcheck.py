@@ -754,6 +754,34 @@ def main():
         check("同步 r224：旧标记已消耗仍幂等放行，墓碑不再误标活跃角色",
               r and r.get("loaded") and r.get("revive") and r.get("stable") and r.get("guarded"), r)
 
+        # 8j) r225：炼药记录跨机拉取被重复追加（无 id 无 start），按业务键去重只留一条
+        r = t.ev(r"""(function(){
+          try{
+            var S=window.__mzSync; if(!S||!S.bizKey||!S.unionBiz) return {loaded:false};
+            var t0=1796700000000;
+            /* 本机：同一条炼药记录被拉取追加了 5 份（历史老记录没有 id） */
+            var local=[{at:t0,n:19,n3:14,njc:5,cost:8.55,method:'3+1'},
+                       {at:t0,n:19,n3:14,njc:5,cost:8.55,method:'3+1'},
+                       {at:t0,n:19,n3:14,njc:5,cost:8.55,method:'3+1'}];
+            /* 对方：同一条 + 另一条不同记录 */
+            var remote=[{at:t0,n:19,n3:14,njc:5,cost:8.55,method:'3+1'},
+                        {at:t0+60000,n:16,n3:8,njc:8,cost:7.2,method:'3+1'}];
+            var keyOk=/^ra\|/.test(S.bizKey(local[0]));
+            var merged=S.unionBiz(remote,local);
+            var ids={}; merged.forEach(function(x){ ids[S.bizKey(x)]=1; });
+            /* 新写入记录带稳定 id */
+            var withId={at:t0+120000,n:12,n3:6,njc:6,cost:5.4,method:'3+1'};
+            var idKey=S.bizKey(withId);
+            return {loaded:true,keyOk:keyOk,count:merged.length,
+                    oneCopy:Object.keys(ids).length===2,
+                    allN:merged.reduce(function(s,x){return s+x.n;},0),
+                    idKeyOk:!!idKey};
+          }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
+        })()""")
+        check("同步 r225：炼药记录按业务键去重，拉取不再重复累加次数",
+              r and r.get("loaded") and r.get("keyOk") and r.get("count")==2
+              and r.get("oneCopy") and r.get("allN")==35 and r.get("idKeyOk"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r224</div>
+        <div class="ver">V5.4 · r225</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3371,6 +3371,25 @@ window.SYPages = (function(){
       }
     }
     d.pages = d.pages.map(function(p){ return blankPage(p); });
+    /* r225：清洗历史被重复拉取污染的老记录（无 id、同 at+n+n3+njc+cost）。
+       幂等：只保留首条；有删除才写回，避免每次启动都刷新时间戳。 */
+    let raChanged = false;
+    d.pages.forEach(function(p){
+      const a = p.roundAlchemy;
+      if(!Array.isArray(a) || a.length < 2) return;
+      const seen = {}, kept = [];
+      a.forEach(function(x){
+        if(!x || typeof x !== 'object'){ kept.push(x); return; }
+        const k = (Number(x.at)>0)
+          ? ('ra|'+Number(x.at)+'|'+(Number(x.n)||0)+'|'+(Number(x.n3)||0)+'|'+(Number(x.njc)||0)+'|'+(Number(x.cost)||0))
+          : (x.id ? 'id|'+x.id : '');
+        if(k && seen[k]){ raChanged = true; return; }
+        if(k) seen[k] = 1;
+        kept.push(x);
+      });
+      p.roundAlchemy = kept;
+    });
+    if(raChanged){ try{ MZ3.write(KEY, d); }catch(e){} }
     if(!d.pages.length){
       /* 用户主动删光所有页：允许空状态，绝不偷偷造默认页覆盖他的选择 */
       d.activeId = '';
@@ -3544,7 +3563,10 @@ window.SYPages = (function(){
        只写进当前页，不碰老 alchemy 域的老记录。 */
     const pg = SYPages.active();
     if(pg){
-      pg.roundAlchemy.push({ at: Date.now(), n: n, n3: n3, njc: njc, method: AL_METHOD, cost: cost });
+      /* r225：带稳定 id + 业务键，跨机拉取时同一条炼药记录不再被 unionById 反复追加。 */
+      const raAt = Date.now();
+      pg.roundAlchemy.push({ id: 'ra_'+raAt+'_'+n+'_'+n3+'_'+njc,
+                             at: raAt, n: n, n3: n3, njc: njc, method: AL_METHOD, cost: cost });
       SYPages.save();
     }
 
@@ -6445,7 +6467,14 @@ window.SYPages = (function(){
   }
   function bizKey(x){
     var st=bizStart(x);
-    return st ? (st+'|'+bizChars(x)) : '';
+    if(st) return st+'|'+bizChars(x);
+    /* r225：炼药记录 roundAlchemy 没有 start/roundId，unionById 对无 id 记录无条件
+       push，历史老记录每次拉取都被重复追加。用 at+n+n3+njc+cost 做业务键去重。 */
+    if(x && typeof x==='object' && Number(x.at)>0 &&
+       (x.n!==undefined||x.n3!==undefined||x.njc!==undefined))
+      return 'ra|'+Number(x.at)+'|'+(Number(x.n)||0)+'|'+(Number(x.n3)||0)
+             +'|'+(Number(x.njc)||0)+'|'+(Number(x.cost)||0);
+    return '';
   }
   function bizTime(x){
     if(!x||typeof x!=='object') return 0;
