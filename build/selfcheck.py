@@ -680,6 +680,39 @@ def main():
               r and r.get("loaded") and r.get("allowPull") and r.get("uiIgnored")
               and r.get("globalIgnored") and r.get("syBiz"), r)
 
+        # 8h) r223：墓碑误标活跃角色时，自愈清除 + 放行修复拉取 + assets 强制并集补回角色
+        r = t.ev(r"""(function(){
+          try{
+            var S=window.__mzSync; if(!S||!S.activeRefIds||!S.needsRevive) return {loaded:false};
+            var now=Date.now();
+            /* 本机：角色只剩 c20；墓碑里却躺着活跃角色 c5（被 server.syCharId 引用） */
+            var local={meta:{assets:now,syPages:now},domains:{
+              assets:{chars:[{id:'c20'}],accounts:[],servers:[{id:'s1',syDaily:true,syCharId:'c5'}]},
+              syPages:{pages:[{id:'p1',charId:'c5',sessions:[],ledger:[],roundAlchemy:[]}],activeId:'p1'},
+              tombstones:{c5:now-1000}}};
+            /* 对方：10 个角色，含被误删的 c5 */
+            var remote={meta:{assets:now-5000,syPages:now-5000},domains:{
+              assets:{chars:[{id:'c5'},{id:'c6'},{id:'c20'}],accounts:[],servers:[{id:'s1',syDaily:true,syCharId:'c5'}]},
+              syPages:{pages:[{id:'p1',charId:'c5',sessions:[],ledger:[],roundAlchemy:[]}],activeId:'p1'},
+              tombstones:{c5:now-1000}}};
+            var active=S.activeRefIds(local);
+            var flagged=!!active['c5'];                       /* c5 被活跃引用 */
+            var revive=S.needsRevive(local,remote);           /* 应判残缺放行 */
+            /* 模拟墓碑清理：活跃 id 从墓碑剔除 */
+            var tombs=JSON.parse(JSON.stringify(remote.domains.tombstones||{}));
+            Object.keys(tombs).forEach(function(id){ if(active[id]) delete tombs[id]; });
+            var tombCleared=(!tombs['c5']);
+            /* assets 强制并集：本机按时间戳较新，但修复拉取仍要补回 c5/c6 */
+            var merged=S.mergeOne('assets',local.domains.assets,remote.domains.assets);
+            var ids={}; (merged.chars||[]).forEach(function(c){ ids[c.id]=1; });
+            return {loaded:true,flagged:flagged,revive:revive,tombCleared:tombCleared,
+                    c5Back:!!ids['c5'],c6Back:!!ids['c6'],c20Kept:!!ids['c20']};
+          }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
+        })()""")
+        check("同步 r223：墓碑误标活跃角色时自愈清除并强制并集补回角色",
+              r and r.get("loaded") and r.get("flagged") and r.get("revive")
+              and r.get("tombCleared") and r.get("c5Back") and r.get("c6Back") and r.get("c20Kept"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

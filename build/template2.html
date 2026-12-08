@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r222</div>
+        <div class="ver">V5.4 · r223</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -6561,6 +6561,46 @@ window.SYPages = (function(){
     try{ if(localStorage.getItem(flag)) return false; localStorage.setItem(flag,'1'); return true; }
     catch(e){ return false; }
   }
+  /* r223：活跃引用集合——被这些地方引用的 id 绝不可能是「已删除」。
+     角色被 syCharId / 挂机页 charId / charTimers / sessions / ledger 引用时，
+     就算墓碑里躺着它的记录，也属于误标，必须清除并让它随拉取复活。 */
+  function activeRefIds(snap){
+    var set={}, d=(snap&&snap.domains)||{};
+    var assets=d.assets||{};
+    (Array.isArray(assets.servers)?assets.servers:[]).forEach(function(s){
+      if(s&&s.syCharId) set[String(s.syCharId)]=1;
+    });
+    var sp=d.syPages||{};
+    (Array.isArray(sp.pages)?sp.pages:[]).forEach(function(p){
+      if(!p) return;
+      if(p.charId) set[String(p.charId)]=1;
+      (Array.isArray(p.charTimers)?p.charTimers:[]).forEach(function(t){ if(t&&t.id) set[String(t.id)]=1; });
+      (Array.isArray(p.sessions)?p.sessions:[]).forEach(function(r){ if(r&&r.charId) set[String(r.charId)]=1; });
+      (Array.isArray(p.ledger)?p.ledger:[]).forEach(function(r){
+        if(!r) return;
+        if(r.charId) set[String(r.charId)]=1;
+        (Array.isArray(r.chars)?r.chars:[]).forEach(function(c){ if(c) set[String(c.id||c)]=1; });
+      });
+    });
+    return set;
+  }
+  /* r223：识别「墓碑误删活跃角色 / 本机角色是对方真子集」的残缺盘，放行一次修复拉取。
+     用独立 flag，避免和历史 R218 修复标记互相顶掉。 */
+  function needsRevive(snapLocal,rem){
+    var flag=NS+'syncRepairR223';
+    try{ if(localStorage.getItem(flag)) return false; }catch(e){ return false; }
+    var ld=(snapLocal&&snapLocal.domains)||{}, rd=(rem&&rem.domains)||{};
+    var active=activeRefIds(snapLocal);
+    var lt=ld.tombstones||{};
+    var mis=Object.keys(lt).some(function(id){ return !!active[id]; });
+    var la=(Array.isArray((ld.assets||{}).chars)?(ld.assets||{}).chars:[]);
+    var ra=(Array.isArray((rd.assets||{}).chars)?(rd.assets||{}).chars:[]);
+    var lids={}; la.forEach(function(c){ if(c&&c.id) lids[c.id]=1; });
+    var missing=ra.filter(function(c){ return c&&c.id&&!lids[c.id]&&active[c.id]; });
+    if(!mis&&!missing.length) return false;
+    try{ localStorage.setItem(flag,'1'); }catch(e){}
+    return true;
+  }
   function applyPull(json){
     var rem;
     try{ rem=JSON.parse(json); }catch(e){ stat('对方数据格式错误'); return; }
@@ -6575,13 +6615,21 @@ window.SYPages = (function(){
     /* r218 一次性修复：已经拉过残缺数据的机器，角色有了但 syPages 还是迁移出的空默认页，
        时间戳反而比对方新。只在这种「一眼可判残缺」的状态放行一次整盘导入，修完打标记不再放行。 */
     var repair=!fresh&&needsRepair(snapLocal,rem);
+    /* r223：墓碑误删活跃角色 / 角色残缺盘同样放行一次修复拉取。
+       否则本机被误删角色后时间戳反而更新，方向锁会把「救命的拉取」挡在门外。 */
+    var revive=!fresh&&!repair&&needsRevive(snapLocal,rem);
     var full=fresh||repair;
-    /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘 / 一次性残缺修复除外） */
-    if(!full && lLast>=rLast){
+    /* 方向锁：本地 >= 对方一律拒绝，防回档（空盘 / 一次性残缺修复 / 墓碑误删修复除外） */
+    if(!full && !revive && lLast>=rLast){
       stat('已拒绝：本地比对方新（本地 '+fmt(lLast)+' / 对方 '+fmt(rLast)+'）。防回档规则：删 json 不清空本机数据；要重新初始化请关掉 exe 后删除 exe 旁的 MzToolbox 文件夹再开；要保留本机新数据请到对方机器拉取。');
       return;
     }
-    var tombs=rem.domains.tombstones||{}, modeText=full?'整盘导入':'合并';
+    /* r223：拉取前先清掉墓碑误标——被本机/对方活跃引用的 id 不是删除，
+       必须从墓碑里剔除，否则合并后角色又被 applyTombstones 抹掉。 */
+    var tombs=rem.domains.tombstones||{}, modeText=(full?'整盘导入':(revive?'修复合并':'合并'));
+    var active=activeRefIds(snapLocal), ractive=activeRefIds(rem);
+    Object.keys(ractive).forEach(function(id){ active[id]=1; });
+    Object.keys(tombs).forEach(function(id){ if(active[id]) delete tombs[id]; });
     applying=true;
     try{
       if(full){
@@ -6601,13 +6649,17 @@ window.SYPages = (function(){
              即使放行拉取，合并时仍会判「本机较新」而跳过对方的新结算数据。 */
           var rm=bizDomainAt(name,rem,(rem.meta&&rem.meta[name])||0);
           var lm=bizDomainAt(name,snapLocal,rawAt(name));
-          var v=(rm>lm) ? mergeOne(name,MZ3.read(name,{}),rem.domains[name]) : MZ3.read(name,{});
+          /* r223：assets 是角色/账号实体集合，重复拉取必须做并集。
+             误删角色后本机 assets.at 反而被刷新，若按时间戳就会跳过合并、永远补不回角色。
+             所以 assets/账号/区服始终并集；修复拉取时 syPages 也强制并集补齐绑定。 */
+          var forceMerge=(name==='assets') || (revive&&name==='syPages');
+          var v=(rm>lm||forceMerge) ? mergeOne(name,MZ3.read(name,{}),rem.domains[name]) : MZ3.read(name,{});
           MZ3.write(name,applyTombstones(v,tombs));
         });
         applyLegacy(rem,false);
         var lt=MZ3.read('tombstones',{})||{}, nt={};
-        Object.keys(lt).forEach(function(k){ nt[k]=lt[k]; });
-        Object.keys(tombs).forEach(function(k){ if((tombs[k]||0)>(nt[k]||0)) nt[k]=tombs[k]; });
+        Object.keys(lt).forEach(function(k){ if(!active[k]) nt[k]=lt[k]; });   /* r223：本机旧墓碑里的活跃 id 一并清除 */
+        Object.keys(tombs).forEach(function(k){ if(!active[k]&&(tombs[k]||0)>(nt[k]||0)) nt[k]=tombs[k]; });
         MZ3.write('tombstones',nt);
       }
       DOMAINS=Object.keys(rem.domains);   /* 让 tombstone() 用对方完整域列表重建基线 */
@@ -6724,6 +6776,7 @@ window.SYPages = (function(){
                     applyTombstones:applyTombstones, unionById:unionById, stat:stat,
                     unionBiz:unionBiz, bizKey:bizKey,
                     metaLast:metaLast, bizDomainAt:bizDomainAt,
+                    activeRefIds:activeRefIds, needsRevive:needsRevive,
                     applyLegacy:applyLegacy, needsRepair:needsRepair,
                     flushNow:flushNow, normalizePath:normalizeSyncPath };
 })();
