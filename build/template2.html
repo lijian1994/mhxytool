@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r226</div>
+        <div class="ver">V5.4 · r227</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -4351,15 +4351,9 @@ window.SYPages = (function(){
     /* 区服记录缺失（悬空引用/历史数据）的角色不隐藏，避免误伤 */
     return (d.chars||[]).filter(function(c){ return !arch[c.serverId]; });
   }
-  function activeAccounts(d){
-    const arch = {};
-    (d.servers||[]).forEach(function(sv){ if(isArchivedServer(sv)) arch[sv.id] = 1; });
-    return (d.accounts||[]).filter(function(a){
-      const roles = (d.chars||[]).filter(function(c){ return c.accountId === a.id; });
-      /* 账号下只要有角色不在归档区服（或没有角色/区服记录缺失）就保留 */
-      return !roles.length || roles.some(function(c){ return !arch[c.serverId]; });
-    });
-  }
+  /* r227：账号永不归档——账号是点卡账/充值的主体，归档只针对区服与角色。
+     即使账号下所有角色都在归档区服，账号本身仍要能选（否则买点卡选不到账号）。 */
+  function activeAccounts(d){ return (d.accounts||[]).slice(); }
   window.__lgActive = { isArchivedServer:isArchivedServer, activeServers:activeServers,
                         activeChars:activeChars, activeAccounts:activeAccounts };
   function fillServerPick(){
@@ -5593,6 +5587,13 @@ window.SYPages = (function(){
 #assets .f label{width:74px;color:#8b96b8;font-size:12px;flex:none}
 #assets .f input,#assets .f select{flex:1;background:#232b47;border:1px solid #3d486e;border-radius:6px;padding:6px 9px;color:#e6ecff;font-size:12.5px;font-family:inherit}
 #assets .f .hint{color:#6f7a99;font-size:11px}
+/* r227：使用状态分段按钮——避免原生 select 被长 hint 挤成只剩箭头的竖条 */
+#assets .seg2{display:inline-flex;gap:3px;background:#0f1320;border:1px solid #3d486e;border-radius:8px;padding:3px;flex:none}
+#assets .seg2 label{position:relative;width:auto;cursor:pointer;user-select:none}
+#assets .seg2 input{position:absolute;opacity:0;width:0;height:0;padding:0;border:0;background:none}
+#assets .seg2 span{display:inline-block;padding:5px 16px;border-radius:6px;color:#9fb0d6;font-size:12.5px;line-height:1.5;transition:.13s}
+#assets .seg2 label:hover span{color:#fff}
+#assets .seg2 input:checked + span{background:linear-gradient(180deg,#2f4a86,#25376a);color:#fff;font-weight:700}
 #assets .b{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
 </style>
 
@@ -10872,10 +10873,11 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       + '<option value="0"' + (!daily ? ' selected' : '') + '>否</option>'
       + '<option value="1"' + (daily ? ' selected' : '') + '>是</option>'
       + '</select><span class="hint">选「是」才会在挂机体活页自动生成这一页</span></div>'
-      + '<div class="f"><label>使用状态</label><select id="f_archived">'
-      + '<option value="0"' + (sv.archived !== true ? ' selected' : '') + '>使用中</option>'
-      + '<option value="1"' + (sv.archived === true ? ' selected' : '') + '>已归档（卖了/不玩，数据保留）</option>'
-      + '</select><span class="hint">归档后：区服/角色/账号从收支记账下拉框隐藏，数据一行不删；随时可改回「使用中」恢复。</span></div>'
+      + '<div class="f"><label>使用状态</label><div class="seg2" id="f_archived">'
+      + '<label><input type="radio" name="f_archived" value="0"' + (sv.archived !== true ? ' checked' : '') + '><span>使用中</span></label>'
+      + '<label><input type="radio" name="f_archived" value="1"' + (sv.archived === true ? ' checked' : '') + '><span>已归档</span></label>'
+      + '</div></div>'
+      + '<div class="f"><span class="hint">归档后：区服与角色从收支记账下拉框隐藏，数据一行不删，账号照常可用；随时可切回「使用中」恢复。</span></div>'
       + '<div class="f"><label>体活角色</label><select id="f_syChar"><option value="">未选择</option>'
       + cs.map(function(c){
           return '<option value="' + esc(c.id) + '"' + (c.id === charId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
@@ -10922,7 +10924,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       openDate: $('f_open').value || '',
       syMode: ($('f_syMode') ? $('f_syMode').value : '三药') || '三药',
       syDaily: !!($('f_syDaily') && $('f_syDaily').value === '1'),
-      archived: !!($('f_archived') && $('f_archived').value === '1'),
+      archived: (function(){ var r=document.querySelector('input[name="f_archived"]:checked'); return !!(r && r.value === '1'); })(),
       syCharId: ($('f_syChar') ? $('f_syChar').value : '') || ''
     };
   }

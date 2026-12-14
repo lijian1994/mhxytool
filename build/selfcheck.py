@@ -801,10 +801,19 @@ def main():
                     kept:d.servers.length===2&&d.chars.length===2&&d.accounts.length===3};
           }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
         })()""")
-        check("归档 r226：卖掉的区服从下拉框隐藏，数据不删、取消归档恢复",
+        check("归档 r226：卖掉的区服与角色从下拉框隐藏，账号全部保留、数据不删、取消归档恢复",
               r and r.get("loaded") and r.get("sv")==['s1'] and r.get("ch")==['c1']
-              and r.get("ac")==['a1','a3'] and r.get("sv2")==2 and r.get("ch2")==2
+              and r.get("ac")==['a1','a2','a3'] and r.get("sv2")==2 and r.get("ch2")==2
               and r.get("ac2")==3 and r.get("kept"), r)
+
+        # 8L) r227：使用状态是分段按钮（radio），不再是会被挤成竖条的原生 select
+        _src = open(HTML, encoding="utf-8").read()
+        _has_seg = 'class="seg2" id="f_archived"' in _src
+        _has_radio = 'name="f_archived" value="0"' in _src and 'name="f_archived" value="1"' in _src
+        _has_old_select = '<select id="f_archived">' in _src
+        check("归档 r227：使用状态为分段按钮（非 select），选中态可见",
+              _has_seg and _has_radio and not _has_old_select,
+              {"seg": _has_seg, "radio": _has_radio, "oldSelect": _has_old_select})
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
