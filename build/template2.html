@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r225</div>
+        <div class="ver">V5.4 · r226</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3281,7 +3281,8 @@ window.SYPages = (function(){
     d.pages.forEach(function(p){
       if(!p.auto) return;
       const sv = svs.filter(function(s){ return s.id === p.serverId; })[0];
-      const on = !!(sv && sv.syDaily === true);
+      /* r226：归档区服不再显示挂机页签，但页内台账/轮次/炼药原样保留，取消归档即回来 */
+      const on = !!(sv && sv.syDaily === true && sv.archived !== true);
       if(p.bound !== on){ p.bound = on; changed = true; }
     });
     /* r198b：挂机体活页签只显示「区服配置生成的模板页」。
@@ -4340,10 +4341,31 @@ window.SYPages = (function(){
       return { servers: d.servers || [], chars: d.chars || [], accounts: d.accounts || [] };
     }catch(e){ return { servers: [], chars: [], accounts: [] }; }
   }
+  /* r226：归档区服——卖掉/不玩的区服仍完整保留数据，只从「新增记录」的下拉框里隐藏。
+     账号不另加字段：账号下至少有一个角色在活跃区服（或无角色）才算活跃，动态推导。 */
+  function isArchivedServer(sv){ return !!(sv && sv.archived === true); }
+  function activeServers(d){ return (d.servers||[]).filter(function(sv){ return !isArchivedServer(sv); }); }
+  function activeChars(d){
+    const arch = {};
+    (d.servers||[]).forEach(function(sv){ if(isArchivedServer(sv)) arch[sv.id] = 1; });
+    /* 区服记录缺失（悬空引用/历史数据）的角色不隐藏，避免误伤 */
+    return (d.chars||[]).filter(function(c){ return !arch[c.serverId]; });
+  }
+  function activeAccounts(d){
+    const arch = {};
+    (d.servers||[]).forEach(function(sv){ if(isArchivedServer(sv)) arch[sv.id] = 1; });
+    return (d.accounts||[]).filter(function(a){
+      const roles = (d.chars||[]).filter(function(c){ return c.accountId === a.id; });
+      /* 账号下只要有角色不在归档区服（或没有角色/区服记录缺失）就保留 */
+      return !roles.length || roles.some(function(c){ return !arch[c.serverId]; });
+    });
+  }
+  window.__lgActive = { isArchivedServer:isArchivedServer, activeServers:activeServers,
+                        activeChars:activeChars, activeAccounts:activeAccounts };
   function fillServerPick(){
     const sel = $('lg_server_pick'); if(!sel) return;
     const d = assetsOf(); const keep = sel.value;
-    sel.innerHTML = '<option value="">— 选区服 —</option>' + d.servers.map(function(sv){
+    sel.innerHTML = '<option value="">— 选区服 —</option>' + activeServers(d).map(function(sv){
       return '<option value="' + sv.id + '">' + esc(sv.name) + '</option>'; }).join('');
     if(keep) sel.value = keep;
   }
@@ -4351,7 +4373,7 @@ window.SYPages = (function(){
     const sel = $('lg_char_pick'); if(!sel) return;
     const d = assetsOf(); const sid = ($('lg_server_pick') || {}).value || '';
     const keep = sel.value;
-    const list = d.chars.filter(function(c){ return !sid || c.serverId === sid; });
+    const list = activeChars(d).filter(function(c){ return !sid || c.serverId === sid; });
     sel.innerHTML = '<option value="">— 选角色 —</option>' + list.map(function(c){
       return '<option value="' + c.id + '" data-server="' + c.serverId + '">' + esc(c.name) + '</option>';
     }).join('');
@@ -4360,16 +4382,16 @@ window.SYPages = (function(){
   function fillAccountPick(){
     const sel = $('lg_account_pick'); if(!sel) return;
     const d = assetsOf(); const keep = sel.value;
-    sel.innerHTML = '<option value="">— 选账号 —</option>' + d.accounts.map(function(a){
+    sel.innerHTML = '<option value="">— 选账号 —</option>' + activeAccounts(d).map(function(a){
       return '<option value="' + a.id + '">' + esc(a.name) + '</option>'; }).join('');
-    if(keep && d.accounts.some(function(a){ return a.id === keep; })) sel.value = keep;
+    if(keep && activeAccounts(d).some(function(a){ return a.id === keep; })) sel.value = keep;
     fillBuyCharPick();
   }
   function fillBuyCharPick(){
     const sel = $('lg_buy_char_pick'); if(!sel) return;
     const d = assetsOf(); const aid = ($('lg_account_pick') || {}).value || '';
     const keep = sel.value;
-    const list = d.chars.filter(function(c){ return !aid || c.accountId === aid; });
+    const list = activeChars(d).filter(function(c){ return !aid || c.accountId === aid; });
     sel.innerHTML = '<option value="">— 不指定角色 —</option>' + list.map(function(c){
       return '<option value="' + c.id + '">' + esc(c.name) + '</option>'; }).join('');
     if(keep && list.some(function(c){ return c.id === keep; })) sel.value = keep;
@@ -4377,9 +4399,9 @@ window.SYPages = (function(){
   function fillChartServer(){
     const sel = $('lg_chart_server'); if(!sel) return;
     const d = assetsOf(); const keep = sel.value;
-    sel.innerHTML = '<option value="">— 选区服查看金价走势 —</option>' + d.servers.map(function(sv){
+    sel.innerHTML = '<option value="">— 选区服查看金价走势 —</option>' + activeServers(d).map(function(sv){
       return '<option value="' + sv.id + '">' + esc(sv.name) + '</option>'; }).join('');
-    if(keep && d.servers.some(function(sv){ return sv.id === keep; })) sel.value = keep;
+    if(keep && activeServers(d).some(function(sv){ return sv.id === keep; })) sel.value = keep;
     else sel.value = '';
   }
 
@@ -10564,7 +10586,8 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       const head = '<b>' + esc(sv.name) + '</b>'
         + '<span class="cnt">角色 ' + cs.length + ' · 手动金价 <span style="color:#e8c37a">' + priceText(p) + ' 元/万两</span>'
         + ' · 上次成交金价 <span style="color:#9fb0ff">' + (dealp > 0 ? priceText(dealp) + ' 元/万两' : '—') + '</span>'
-        + (days === null ? '' : ' · 开服 ' + days + ' 天') + ' · ' + ageGroup(sv.openDate) + syTag + '</span>'
+        + (days === null ? '' : ' · 开服 ' + days + ' 天') + ' · ' + ageGroup(sv.openDate) + syTag
+        + (sv.archived === true ? ' · <span style="color:#ff8b8b">已归档</span>' : '') + '</span>'
         + (conv ? '<span class="sm" style="font-weight:400">' + conv + '</span>' : '');
       const charRows = cs.length ? cs.map(function(c){
         const acc = accountOf(d, c.accountId);
@@ -10849,6 +10872,10 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       + '<option value="0"' + (!daily ? ' selected' : '') + '>否</option>'
       + '<option value="1"' + (daily ? ' selected' : '') + '>是</option>'
       + '</select><span class="hint">选「是」才会在挂机体活页自动生成这一页</span></div>'
+      + '<div class="f"><label>使用状态</label><select id="f_archived">'
+      + '<option value="0"' + (sv.archived !== true ? ' selected' : '') + '>使用中</option>'
+      + '<option value="1"' + (sv.archived === true ? ' selected' : '') + '>已归档（卖了/不玩，数据保留）</option>'
+      + '</select><span class="hint">归档后：区服/角色/账号从收支记账下拉框隐藏，数据一行不删；随时可改回「使用中」恢复。</span></div>'
       + '<div class="f"><label>体活角色</label><select id="f_syChar"><option value="">未选择</option>'
       + cs.map(function(c){
           return '<option value="' + esc(c.id) + '"' + (c.id === charId ? ' selected' : '') + '>' + esc(c.name) + '</option>';
@@ -10895,6 +10922,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       openDate: $('f_open').value || '',
       syMode: ($('f_syMode') ? $('f_syMode').value : '三药') || '三药',
       syDaily: !!($('f_syDaily') && $('f_syDaily').value === '1'),
+      archived: !!($('f_archived') && $('f_archived').value === '1'),
       syCharId: ($('f_syChar') ? $('f_syChar').value : '') || ''
     };
   }
@@ -10924,7 +10952,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       const d = D();
       const sid = nid(d, 's');
       d.servers.push({ id: sid, name: v.name, price: v.price, openDate: v.openDate,
-        syMode: v.syMode, syDaily: v.syDaily, syCharId: v.syCharId });
+        syMode: v.syMode, syDaily: v.syDaily, archived: v.archived, syCharId: v.syCharId });
       save(d);
       if(Number(v.price) > 0 && window.MZGold) window.MZGold.add(sid, v.price, 'manual');
       render(); refreshTopServers();
@@ -11049,7 +11077,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
         if(!v.name){ $('as_msg').textContent = '区服名不能为空'; return false; }
         const dd = D(); const x = serverOf(dd, id);
         x.name = v.name; x.price = v.price; x.openDate = v.openDate;
-        x.syMode = v.syMode; x.syDaily = v.syDaily; x.syCharId = v.syCharId;
+        x.syMode = v.syMode; x.syDaily = v.syDaily; x.archived = v.archived; x.syCharId = v.syCharId;
         save(dd);
         /* r198：区服配置改了，立即同步挂机体活页（新增/移除自动页，不碰老页数据） */
         if(window.SYPages && window.SYPages.syncFromAssets) window.SYPages.syncFromAssets(v.syDaily ? id : '');

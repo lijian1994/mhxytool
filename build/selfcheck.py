@@ -782,6 +782,30 @@ def main():
               r and r.get("loaded") and r.get("keyOk") and r.get("count")==2
               and r.get("oneCopy") and r.get("allN")==35 and r.get("idKeyOk"), r)
 
+        # 8k) r226：归档区服从收支下拉框隐藏，数据不删，取消归档可恢复
+        r = t.ev(r"""(function(){
+          try{
+            var A=window.__lgActive; if(!A||!A.activeServers) return {loaded:false};
+            var d={servers:[{id:'s1',name:'在玩区'},{id:'s2',name:'卖掉区',archived:true}],
+                   chars:[{id:'c1',name:'在玩角色',serverId:'s1',accountId:'a1'},
+                          {id:'c2',name:'卖掉角色',serverId:'s2',accountId:'a2'}],
+                   accounts:[{id:'a1',name:'在玩账号'},{id:'a2',name:'卖掉账号'},{id:'a3',name:'独立账号'}]};
+            var sv=A.activeServers(d).map(function(x){return x.id;});
+            var ch=A.activeChars(d).map(function(x){return x.id;});
+            var ac=A.activeAccounts(d).map(function(x){return x.id;});
+            /* 取消归档：数据还在，全部恢复 */
+            var d2=JSON.parse(JSON.stringify(d)); d2.servers[1].archived=false;
+            var sv2=A.activeServers(d2).length, ch2=A.activeChars(d2).length, ac2=A.activeAccounts(d2).length;
+            return {loaded:true,sv:sv,ch:ch,ac:ac,
+                    sv2:sv2,ch2:ch2,ac2:ac2,
+                    kept:d.servers.length===2&&d.chars.length===2&&d.accounts.length===3};
+          }catch(e){ return {loaded:false,err:String(e&&e.stack||e)}; }
+        })()""")
+        check("归档 r226：卖掉的区服从下拉框隐藏，数据不删、取消归档恢复",
+              r and r.get("loaded") and r.get("sv")==['s1'] and r.get("ch")==['c1']
+              and r.get("ac")==['a1','a3'] and r.get("sv2")==2 and r.get("ch2")==2
+              and r.get("ac2")==3 and r.get("kept"), r)
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)
