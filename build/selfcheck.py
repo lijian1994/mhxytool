@@ -815,6 +815,15 @@ def main():
               _has_seg and _has_radio and not _has_old_select,
               {"seg": _has_seg, "radio": _has_radio, "oldSelect": _has_old_select})
 
+        # 8M) r228：模拟加点账号下拉——括号是提示非绑定，选账号不改角色区服
+        _src = open(HTML, encoding="utf-8").read()
+        _has_label = '（现有角色：' in _src
+        _has_tip = '账号不绑定区服' in _src and '可跨区建角色' in _src
+        _save_uses_draft_srv = 'serverId: r.serverId, accountId: accId' in _src
+        check("归档/账号 r228：账号下拉括号标注「现有角色」，明确不绑区服、选账号不改区服",
+              _has_label and _has_tip and _save_uses_draft_srv,
+              {"label": _has_label, "tip": _has_tip, "draftServerKept": _save_uses_draft_srv})
+
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
         check("无 JS 运行异常", errs in (None, "[]"), errs)

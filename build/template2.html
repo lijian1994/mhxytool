@@ -837,7 +837,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r227</div>
+        <div class="ver">V5.4 · r228</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -2440,7 +2440,8 @@ window.MZPoints = (function(){
   <b>正在编辑角色</b>
   <input id="jd_char_name" placeholder="角色名" style="width:150px">
   <span class="jd-lbl">账号</span>
-  <select id="jd_char_account"></select>
+  <select id="jd_char_account" title="账号不绑定区服：括号里只是该账号现有角色所在的区，仅供参考；本角色属于哪个区由新建时选的区服决定"></select>
+  <span class="jd-note" style="margin:0">括号仅为该账号现有角色的区服提示，账号不绑区、可跨区建角色</span>
   <button class="btn" id="jd_save_role">保存角色</button>
   <button class="btn gray" id="jd_exit_role">退出编辑</button>
   <span class="jd-note" id="jd_msg"></span>
@@ -11365,7 +11366,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
             .filter(Boolean)
         )).join('、');
         return '<option value="' + a.id + '"' + (a.id === r.accountId ? ' selected' : '') + '>'
-          + a.name + (sn ? '（' + sn + '）' : '') + '</option>';
+          + a.name + (sn ? '（现有角色：' + sn + '）' : '') + '</option>';
       }).join('');
       if(r.accountId) sel.value = r.accountId;
     }
