@@ -824,15 +824,14 @@ def main():
               _has_label and _has_tip and _save_uses_draft_srv,
               {"label": _has_label, "tip": _has_tip, "draftServerKept": _save_uses_draft_srv})
 
-        # 8N) r229：区服下角色按账号分组——分组标题行、账号顺序、未绑定排最后
+        # 8N) r230：区服下角色仍是一行一个（不插分组标题行），只按账号排序让同账号挨在一起
         _src = open(HTML, encoding="utf-8").read()
-        _has_grp_css = '#assets .as-tab .acct-grp td' in _src
-        _has_grp_row = 'class="acct-grp"' in _src and '个角色' in _src
+        _no_grp_row = 'class="acct-grp"' not in _src and 'accGroups' not in _src
+        _acct_shown = "esc(acc ? acc.name : '未绑定')" in _src
         _bind_last = "gx === 0 && ax !== ay" in _src and "gx !== gy) return gx - gy" in _src
-        _grp_by_acct = 'accGroups' in _src and 'gmap2[k]' in _src
-        check("资产 r229：区内角色按账号分组（标题行+账号顺序+未绑定排最后）",
-              _has_grp_css and _has_grp_row and _bind_last and _grp_by_acct,
-              {"css": _has_grp_css, "row": _has_grp_row, "bindLast": _bind_last, "grouped": _grp_by_acct})
+        check("资产 r230：区内角色一行一个（无标题行）+ 账号名可见 + 按账号排序未绑定排最后",
+              _no_grp_row and _acct_shown and _bind_last,
+              {"noGrpRow": _no_grp_row, "acctShown": _acct_shown, "bindLast": _bind_last})
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
