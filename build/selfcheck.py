@@ -894,17 +894,30 @@ def main():
             var hasPt=!!document.querySelector('[data-char-pt="cv"]');
             var hasPtY=!!document.querySelector('[data-char-ptyuan="cv"]');
             var hasBrew=!!document.querySelector('[data-char-brw="cv"]');
-            return {cols:cols,n:cols.length,cells:cells,hasMbar:hasMbar,hasPt:hasPt,hasPtY:hasPtY,hasBrew:hasBrew};
+            var align=[];
+            if(head && row){
+              for(var i=0;i<Math.min(head.children.length,row.children.length);i++){
+                var a=head.children[i].getBoundingClientRect(), b=row.children[i].getBoundingClientRect();
+                align.push({dx:Math.round(a.x-b.x),dw:Math.round(a.width-b.width)});
+              }
+            }
+            var st=row?row.children[2].getBoundingClientRect():null;
+            var du=row?row.children[3].getBoundingClientRect():null;
+            return {cols:cols,n:cols.length,cells:cells,hasMbar:hasMbar,hasPt:hasPt,hasPtY:hasPtY,hasBrew:hasBrew,
+                    align:align,statusW:st?Math.round(st.width):0,durW:du?Math.round(du.width):0};
           }catch(e){ return {err:String(e&&e.stack||e)}; }
         })()""")
         _cols = r.get("cols") if isinstance(r, dict) else None
+        _align = r.get("align") if isinstance(r, dict) else None
         _ok = (r and not r.get("err") and r.get("n") == 8 and r.get("cells") == 8
                and not r.get("hasMbar") and r.get("hasPt") and r.get("hasPtY") and not r.get("hasBrew")
-               and _cols and _cols[0] == "角色" and _cols[2] == "状态" and "在线时长" in _cols)
-        check("解耦 r231：记录在线表 8 列（无炼药收益/配方条，含消耗点卡与点卡价值）",
+               and _cols and _cols[0] == "角色" and _cols[2] == "状态" and _cols[3] == "在线时长"
+               and _align and len(_align) == 8 and all(abs(x["dx"]) <= 2 and abs(x["dw"]) <= 2 for x in _align)
+               and 0 < r.get("statusW", 0) <= 80 and r.get("durW", 0) >= 110)
+        check("解耦 r231/r233：记录在线表 8 列一一对齐，状态列不虚宽（≤80px）",
               _ok, r)
 
-        # 8Q) r231：体活方式页签（6 个）+ 炼药按天统计 9 列，净收益=产出-成本不扣点卡
+        # 8Q) r231/r233：体活方式页签（6 个）+ 炼药按天统计 10 列（日期可见），净收益=产出-成本不扣点卡
         r = t.ev(r"""(function(){
           try{
             var tabs=document.querySelectorAll('#sy_act_tabs .al-tab');
@@ -924,17 +937,23 @@ def main():
             window.__syActivityTab('alchemy');
             var legacy=!!document.getElementById('sy_legacy_detail');
             var led=!!document.getElementById('sy_ledger_tab');
-            return {names:names,n:names.length,cells:cells,alchHidden:alchHidden,cookShown:cookShown,legacy:legacy,led:led};
+            var mb=document.getElementById('al_body_method');
+            var methodOutside=!!mb && !mb.closest('#sy_legacy_detail');
+            var dayHead=document.querySelectorAll('#sy_alchemy_day_tab thead th').length;
+            return {names:names,n:names.length,cells:cells,alchHidden:alchHidden,cookShown:cookShown,
+                    legacy:legacy,led:led,methodOutside:methodOutside,dayHead:dayHead};
           }catch(e){ return {err:String(e&&e.stack||e)}; }
         })()""")
         _cells = r.get("cells") if isinstance(r, dict) else []
-        # 净收益 = income(14) - cost(1.5) = 12.50；总收益 14.00；成功率 60.0%
+        # 净收益 = income(14) - cost(1.5) = 12.50；总收益 14.00；成功率 60.00%
         _ok = (r and not r.get("err") and r.get("n") == 6
                and r.get("names") == ['炼药','烹饪','家具','卖符','三打','合宝石']
-               and len(_cells) == 9 and _cells[0] == '10' and _cells[3] == '60.00%'
-               and _cells[7] == '14.00' and _cells[8] == '12.50'
-               and r.get("alchHidden") and r.get("cookShown") and r.get("legacy") and r.get("led"))
-        check("解耦 r231：体活 6 页签 + 炼药按天 9 列（净收益=产出-成本不扣点卡）+ 老台账保留",
+               and r.get("dayHead") == 10 and len(_cells) == 10
+               and _cells[0] == '2099-01-05' and _cells[1] == '10' and _cells[4] == '60.00%'
+               and _cells[8] == '14.00' and _cells[9] == '12.50'
+               and r.get("alchHidden") and r.get("cookShown") and r.get("legacy") and r.get("led")
+               and r.get("methodOutside"))
+        check("解耦 r231/r233：体活 6 页签 + 按天统计 10 列（日期可见）+ 方式对比独立于老台账",
               _ok, r)
 
         # 8R) r231：常用查询「体活计算器」卡片，纯函数确定输出（等级109/养生50/健身50）
@@ -983,6 +1002,28 @@ def main():
               r and not r.get("err")
               and r.get("active") == ["c_keep1", "c_keep2"]
               and r.get("kept") == ["c_keep1", "c_keep2"], r)
+
+        # 8T) r233：历史台账只在有旧轮次数据时显示折叠框；方式对比表始终独立可见
+        r = t.ev(r"""(function(){
+          try{
+            var pg=SYPages.active(); if(!pg) return {err:'no active page'};
+            var old=pg.ledger||[];
+            pg.ledger=[]; SYPages.save(); window.alRender();
+            var box=document.getElementById('sy_legacy_detail');
+            var hidden=box.style.display==='none';
+            var mb=document.getElementById('al_body_method');
+            var methodAlways=!!mb && !mb.closest('#sy_legacy_detail');
+            pg.ledger=[{id:'legacy_case',start:Date.now()-3600000,end:Date.now(),hours:1,
+                        chars:1,n:1,n3:0,njc:1,rate:0}];
+            SYPages.save(); window.alRender();
+            var shown=box.style.display!=='none', collapsed=!box.open;
+            pg.ledger=old; SYPages.save(); window.alRender();
+            return {hidden:hidden,shown:shown,collapsed:collapsed,methodAlways:methodAlways};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        check("布局 r233：无台账不显示折叠框，有台账显示且默认收起；方式对比始终可见",
+              r and not r.get("err") and r.get("hidden") and r.get("shown")
+              and r.get("collapsed") and r.get("methodAlways"), r)
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")

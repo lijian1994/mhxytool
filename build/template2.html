@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r232</div>
+        <div class="ver">V5.4 · r233</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3005,20 +3005,23 @@ setTimeout(fitPanel,300);
 /* r208：每个号独立开关（替代勾选分段）。r210：每行右侧加 6 列体活/点卡价值，改成网格对齐。
    r211：活力总价值后插「炼药成本」列，体活总价值改为扣除炼药成本后的净值 */
 #shouyi .sy-cchars{display:flex;flex-direction:column;gap:5px;margin:6px 0 2px}
+/* r233：记录在线表按内容给固定列宽，8 列严格一一对齐；
+   在线时长文本最长，放到状态后面并单独加宽，不再夹在活力/体力中间 */
 #shouyi .sy-chead,#shouyi .sy-crow{display:grid;
-  grid-template-columns:110px 84px 56px minmax(52px,1fr) minmax(52px,1fr) 76px 72px 72px;
-  align-items:center;gap:2px 6px;padding:5px 10px}
+  grid-template-columns:minmax(150px,220px) 132px 64px 116px 62px 62px 78px 78px;
+  align-items:center;gap:3px 8px;padding:5px 10px;max-width:920px}
 #shouyi .sy-chead{font-size:10.5px;color:var(--dim);line-height:1.18;border-bottom:1px solid var(--line);padding-bottom:4px}
-#shouyi .sy-chead .op{grid-column:span 2;text-align:center}
+#shouyi .sy-chead .op{text-align:center}
 #shouyi .sy-chead .r{text-align:right}
-#shouyi .sy-chead i{font-style:normal;opacity:.72}
+#shouyi .sy-chead i{font-style:normal;opacity:.62}
 #shouyi .sy-crow{border:1px solid var(--line);border-radius:9px;background:#131a2e}
 #shouyi .sy-crow.on{border-color:#6f8ff5;background:#1a2440}
 #shouyi .sy-crow .nm{color:#cfd8f5;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:13px}
-#shouyi .sy-crow .st{font-size:11px;color:var(--dim)}
+#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:13px;text-align:right;white-space:nowrap}
+#shouyi .sy-crow .st{font-size:11px;color:var(--dim);text-align:center;white-space:nowrap}
 #shouyi .sy-crow.on .st{color:#8fe3a6}
-#shouyi .sy-crow .btn{padding:3px 8px;font-size:12px}
+#shouyi .sy-crow .op{display:flex;gap:4px;justify-content:center}
+#shouyi .sy-crow .btn{padding:3px 7px;font-size:11.5px;min-width:50px}
 #shouyi .sy-crow .v{font-variant-numeric:tabular-nums;font-size:12px;color:#aab4d4;text-align:right;white-space:nowrap}
 #shouyi .sy-crow .v.w{color:var(--gold)}
 #shouyi .sy-crow .v.tot{color:#e8c37a;font-weight:700}
@@ -3054,9 +3057,19 @@ setTimeout(fitPanel,300);
 #shouyi .sy-act-tabs .al-tab{min-width:56px;text-align:center}
 #shouyi .sy-act-pane{display:block}
 #shouyi .sy-act-empty{padding:22px 12px;text-align:center;color:var(--dim);font-size:12.5px;border:1px dashed var(--line);border-radius:9px}
-#shouyi #sy_alchemy_day_tab td,#shouyi #sy_alchemy_day_tab th{padding:4px 6px;text-align:center;white-space:nowrap}
-#shouyi #sy_alchemy_day_tab th .th-u{color:var(--dim);font-weight:400;font-size:10.5px}
+/* r233：按天统计表——日期左对齐，数字右对齐，四种万两口径分组显示，不再挤成一排 */
+#shouyi #sy_alchemy_day_tab,#shouyi #sy_alchemy_method_tab{width:100%;table-layout:fixed}
+#shouyi #sy_alchemy_day_tab th,#shouyi #sy_alchemy_day_tab td,
+#shouyi #sy_alchemy_method_tab th,#shouyi #sy_alchemy_method_tab td{padding:6px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#shouyi #sy_alchemy_day_tab thead th,#shouyi #sy_alchemy_method_tab thead th{
+  color:var(--dim);font-size:11px;font-weight:600;line-height:1.25;border-bottom:1px solid var(--line)}
+#shouyi #sy_alchemy_day_tab td,#shouyi #sy_alchemy_method_tab td{text-align:right;font-size:12px;color:#cdd6f4}
+#shouyi #sy_alchemy_day_tab td.day,#shouyi #sy_alchemy_method_tab td:first-child{text-align:left;color:#9fb0d6;font-size:11.5px}
+#shouyi #sy_alchemy_day_tab th:first-child{text-align:left}
+#shouyi #sy_alchemy_day_tab th.sep,#shouyi #sy_alchemy_day_tab td.sep{border-left:1px solid var(--line)}
+#shouyi #sy_alchemy_day_tab th .th-u{color:var(--dim);font-weight:400;font-size:10px}
 #shouyi #sy_alchemy_day_tab td.net{color:var(--gold);font-weight:700}
+#shouyi #sy_alchemy_day_tab tbody tr:hover td,#shouyi #sy_alchemy_method_tab tbody tr:hover td{background:rgba(111,143,245,.07)}
 </style>
 
 <div class="grp" style="margin-bottom:12px" id="sy_page_bar">
@@ -3141,18 +3154,19 @@ setTimeout(fitPanel,300);
       <div class="scroll" style="max-height:none">
         <table class="sy-tab" id="sy_alchemy_day_tab">
           <colgroup>
-            <col style="width:56px"><col style="width:56px"><col style="width:56px"><col style="width:64px">
-            <col style="width:96px"><col style="width:88px"><col style="width:88px"><col style="width:88px"><col style="width:88px">
+            <col style="width:92px"><col style="width:58px"><col style="width:58px"><col style="width:58px"><col style="width:72px">
+            <col class="sep" style="width:78px"><col style="width:78px">
+            <col class="sep" style="width:84px"><col style="width:90px"><col style="width:94px">
           </colgroup>
           <thead><tr>
-            <th>次数</th><th>三药</th><th>金创</th><th>成功率</th>
-            <th title="当天炼药时的三药单价快照（万/个）">当日三药价格<br><span class="th-u">万/个</span></th>
-            <th title="当天炼药时的金创药单价快照（万/个）">金创价格<br><span class="th-u">万/个</span></th>
-            <th title="炼药次数 × 配方成本（万两）">炼药成本<br><span class="th-u">万两</span></th>
+            <th>日期</th><th>次数</th><th>三药</th><th>金创</th><th>成功率</th>
+            <th class="sep" title="当天炼药时的三药单价快照（万/个）">三药价<br><span class="th-u">万/个</span></th>
+            <th title="当天炼药时的金创药单价快照（万/个）">金创价<br><span class="th-u">万/个</span></th>
+            <th class="sep" title="炼药次数 × 配方成本（万两）">炼药成本<br><span class="th-u">万两</span></th>
             <th title="三药×单价 + 金创×单价（万两）">总收益<br><span class="th-u">万两</span></th>
             <th title="总收益 − 炼药成本，不扣点卡（万两）">净收益<br><span class="th-u">万两</span></th>
           </tr></thead>
-          <tbody id="sy_alchemy_day_body"><tr><td colspan="9" style="color:var(--dim);font-size:12px">还没有炼药记录，点上方「记一次」开始</td></tr></tbody>
+          <tbody id="sy_alchemy_day_body"><tr><td colspan="10" style="color:var(--dim);font-size:12px">还没有炼药记录，点上方「记一次」开始</td></tr></tbody>
         </table>
       </div>
       <details id="sy_legacy_detail" style="margin-top:10px">
@@ -3221,16 +3235,22 @@ setTimeout(fitPanel,300);
           <button type="button" data-op="next">下一页</button>
         </div>
       </div>
-      <div class="sy-note" style="margin-top:6px">下方两张表（本次在线 + 已结算固定台账）是旧版按轮结算的历史记录，只读保留供查账，<strong>不再新增收益行</strong>；新的收益统计请看下方的「按天统计」表——只算手动录入的数据，不从在线时长推算。点卡在点「下线」时即时扣除。</div>
-      <div class="cap" style="margin:14px 0 6px">按炼药方式对比 <span class="tag ok">累计</span></div>
+      <div class="sy-note" style="margin-top:6px">下方两张表（本次在线 + 已结算固定台账）是旧版按轮结算的历史记录，只读保留供查账，<strong>不再新增收益行</strong>；新的收益统计请看上方「按天统计」表——只算手动录入的数据，不从在线时长推算。点卡在点「下线」时即时扣除。</div>
+      </details>
+      <div class="cap" style="margin:14px 0 6px">按炼药方式对比 <span class="tag ok">累计 · 新数据</span></div>
       <div class="scroll" style="max-height:none">
-        <table class="sy-tab">
-          <thead><tr><th style="width:104px">方式</th><th>次数</th><th>三药</th><th>成功率</th><th title="按记录的次数比例把当天三药拆到各方式；一天只打一种方式时是精确值">成本（万）</th><th title="（材料成本 − 金创药价值）÷ 三药个数，越低越划算">每个三药净成本</th><th>收益（万）</th></tr></thead>
+        <table class="sy-tab" id="sy_alchemy_method_tab">
+          <colgroup><col style="width:88px"><col style="width:64px"><col style="width:64px"><col style="width:76px"><col style="width:96px"><col style="width:126px"><col style="width:88px"></colgroup>
+          <thead><tr>
+            <th>方式</th><th>次数</th><th>三药</th><th>成功率</th>
+            <th title="按记录的次数比例把当天三药拆到各方式；一天只打一种方式时是精确值">成本<br><span class="th-u">万两</span></th>
+            <th title="（材料成本 − 金创药价值）÷ 三药个数，越低越划算">每个三药净成本<br><span class="th-u">万两/个</span></th>
+            <th title="三药+金创产出 − 炼药成本；不扣点卡">收益<br><span class="th-u">万两</span></th>
+          </tr></thead>
           <tbody id="al_body_method"><tr><td colspan="7" style="color:var(--dim);font-size:12px">还没有炼药记录</td></tr></tbody>
         </table>
       </div>
-      <div class="sy-note" style="margin-top:6px">「每个三药净成本」= 材料成本扣掉金创药卖价后，摊到每个三药上；比较哪种炼药方式划算看这一列。</div>
-      </details>
+      <div class="sy-note" style="margin-top:6px">「每个三药净成本」= 材料成本扣掉金创药卖价后，摊到每个三药上；比较哪种炼药方式划算看这一列。此表只取按天录入的新数据，与旧台账无关。</div>
       </div><!-- /sy_act_alchemy -->
       <div id="sy_act_cooking" class="sy-act-pane" style="display:none"><div class="sy-act-empty">烹饪体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
       <div id="sy_act_furniture" class="sy-act-pane" style="display:none"><div class="sy-act-empty">家具体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
@@ -3641,8 +3661,9 @@ window.SYPages = (function(){
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
     });
   }
-  /* r231 图3：炼药按天统计（9 列）。数据源 = alchemy.months.days（纯手动录入按天聚合），
-     与在线时长无关；净收益 = 总收益(income) − 炼药成本(cost)，不扣点卡。 */
+  /* r231 图3 / r233：炼药按天统计。数据源 = alchemy.months.days（纯手动录入按天聚合），
+     与在线时长无关；净收益 = 总收益(income) − 炼药成本(cost)，不扣点卡。
+     r233 把日期从 title 提到首列，并把 10 列按「产出 / 单价 / 金额」分组。 */
   function renderAlchemyDays(){
     const body = $('sy_alchemy_day_body'); if(!body) return;
     const d = data();
@@ -3651,7 +3672,7 @@ window.SYPages = (function(){
     const pg = SYPages.active() || {};
     const cur = prices();
     if(!keys.length){
-      body.innerHTML = '<tr><td colspan="9" style="color:var(--dim);font-size:12px">还没有炼药记录，点上方「记一次」开始</td></tr>';
+      body.innerHTML = '<tr><td colspan="10" style="color:var(--dim);font-size:12px">还没有炼药记录，点上方「记一次」开始</td></tr>';
       return;
     }
     body.innerHTML = keys.map(function(k){
@@ -3664,13 +3685,14 @@ window.SYPages = (function(){
       const p3 = (r.p3 !== undefined && r.p3 !== null) ? r.p3 : cur.p3;
       const pjc = (r.pjc !== undefined && r.pjc !== null) ? r.pjc : cur.pjc;
       return '<tr title="' + escAttr(k) + '">'
+        + '<td class="day">' + escAttr(k) + '</td>'
         + '<td class="v">' + n + '</td>'
         + '<td class="v">' + Math.round(n3) + '</td>'
         + '<td class="v">' + Math.round(njc) + '</td>'
         + '<td class="v">' + (rate !== null ? f2(rate) + '%' : '—') + '</td>'
-        + '<td class="v">' + f2(p3) + '</td>'
+        + '<td class="v sep">' + f2(p3) + '</td>'
         + '<td class="v">' + f2(pjc) + '</td>'
-        + '<td class="v">' + f2(cost) + '</td>'
+        + '<td class="v sep">' + f2(cost) + '</td>'
         + '<td class="v">' + f2(gross) + '</td>'
         + '<td class="v net">' + f2(net) + '</td>'
         + '</tr>';
@@ -3698,6 +3720,14 @@ window.SYPages = (function(){
        老 alchemy 统计域原样保留（方式对比表还在用），只是不再往主表里塞汇总行。 */
     const pg = SYPages.active();
     const ledger = (pg && Array.isArray(pg.ledger)) ? pg.ledger : [];
+    /* r233：历史台账只在真正有旧 16 列轮次数据的区服显示；后来按新设计存的页完全不出现折叠框。
+       方式对比表已移出 details，仍按新数据正常显示。 */
+    const legacyBox = $('sy_legacy_detail');
+    if(legacyBox){
+      const wasHidden = legacyBox.style.display === 'none';
+      legacyBox.style.display = ledger.length ? '' : 'none';
+      if(ledger.length && wasHidden) legacyBox.open = false;
+    }
     const allDays = daysOfMonths(d.months);
     function fmtShort(ts){
       const dt = new Date(Number(ts));
@@ -8854,8 +8884,8 @@ function syAfterSwitch(){
        不再显示炼药收益、成本、成功率等，和体活策略彻底解耦；点数与点卡价值是纯在线信息。 */
     const head = '<div class="sy-chead">'
       + '<span>角色</span><span class="op">操作</span><span>状态</span>'
-      + '<span class="r">活力</span><span class="r">体力</span>'
       + '<span class="r">在线时长</span>'
+      + '<span class="r">活力</span><span class="r">体力</span>'
       + '<span class="r">消耗点卡<br><i>(点)</i></span>'
       + '<span class="r">点卡价值<br><i>(元)</i></span>'
       + '</div>';
@@ -8880,9 +8910,9 @@ function syAfterSwitch(){
         + '<button type="button" class="btn' + (on ? '' : ' gray') + '" data-char-end="' + escT(c.id) + '"'
         + (on ? '' : ' disabled') + '>下线</button></span>'
         + '<span class="st">' + (on ? '在线' : (ended ? '已下线' : '未上线')) + '</span>'
+        + '<b class="dur" data-char-dur="' + escT(c.id) + '">' + charDurText(t, Date.now()) + '</b>'
         + '<span class="v" data-char-hl="' + escT(c.id) + '">' + (v ? n0(v.hl) : '—') + '</span>'
         + '<span class="v" data-char-tl="' + escT(c.id) + '">' + (v ? n0(v.tl) : '—') + '</span>'
-        + '<b class="dur" data-char-dur="' + escT(c.id) + '">' + charDurText(t, Date.now()) + '</b>'
         + '<span class="v" data-char-pt="' + escT(c.id) + '">' + (v ? String(pt) : '—') + '</span>'
         + '<span class="v" data-char-ptyuan="' + escT(c.id) + '">' + (v ? n2(ptYuan) : '—') + '</span>'
         + '</div>';
