@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r233</div>
+        <div class="ver">V5.4 · r234</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3002,34 +3002,33 @@ setTimeout(fitPanel,300);
 #shouyi #sy_timer_start:disabled,#shouyi #sy_timer_end:disabled{opacity:.38;filter:grayscale(.3)}
 /* r200：单价改为只读展示，金色数字 */
 #shouyi .sy-readval{color:var(--gold);font-weight:700;font-variant-numeric:tabular-nums;font-size:13px;min-width:52px;text-align:right}
-/* r208：每个号独立开关（替代勾选分段）。r210：每行右侧加 6 列体活/点卡价值，改成网格对齐。
-   r211：活力总价值后插「炼药成本」列，体活总价值改为扣除炼药成本后的净值 */
-#shouyi .sy-cchars{display:flex;flex-direction:column;gap:5px;margin:6px 0 2px}
-/* r233：记录在线表按内容给固定列宽，8 列严格一一对齐；
-   在线时长文本最长，放到状态后面并单独加宽，不再夹在活力/体力中间 */
+/* r234：记录在线——从「每行一个圆角块」改成真正的紧凑数据表。
+   统一外框；表头与数据行共用同一套 grid；行间只留细分隔线；角色列吃掉剩余宽度，右侧不再空白。 */
+#shouyi .sy-cchars{display:block;margin:8px 0 2px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#111830}
 #shouyi .sy-chead,#shouyi .sy-crow{display:grid;
-  grid-template-columns:minmax(150px,220px) 132px 64px 116px 62px 62px 78px 78px;
-  align-items:center;gap:3px 8px;padding:5px 10px;max-width:920px}
-#shouyi .sy-chead{font-size:10.5px;color:var(--dim);line-height:1.18;border-bottom:1px solid var(--line);padding-bottom:4px}
-#shouyi .sy-chead .op{text-align:center}
-#shouyi .sy-chead .r{text-align:right}
-#shouyi .sy-chead i{font-style:normal;opacity:.62}
-#shouyi .sy-crow{border:1px solid var(--line);border-radius:9px;background:#131a2e}
-#shouyi .sy-crow.on{border-color:#6f8ff5;background:#1a2440}
-#shouyi .sy-crow .nm{color:#cfd8f5;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:13px;text-align:right;white-space:nowrap}
-#shouyi .sy-crow .st{font-size:11px;color:var(--dim);text-align:center;white-space:nowrap}
+  grid-template-columns:minmax(140px,1fr) 120px 72px 100px 60px 60px 84px 84px;
+  align-items:center;gap:0 10px;padding:0 12px}
+#shouyi .sy-chead{min-height:34px;background:#18213a;border-bottom:1px solid var(--line);
+  font-size:10.5px;color:var(--dim);line-height:1.2}
+#shouyi .sy-chead > span{display:flex;align-items:center;min-height:34px}
+#shouyi .sy-chead .op{justify-content:center}
+#shouyi .sy-chead .r{justify-content:flex-end;text-align:right}
+#shouyi .sy-chead i{font-style:normal;opacity:.6;font-size:9.5px;margin-left:3px}
+#shouyi .sy-crow{min-height:38px;border-bottom:1px solid rgba(255,255,255,.045);position:relative}
+#shouyi .sy-crow:last-child{border-bottom:0}
+#shouyi .sy-crow:hover{background:rgba(111,143,245,.06)}
+#shouyi .sy-crow.on{background:rgba(111,143,245,.10)}
+#shouyi .sy-crow.on::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:2px;background:#57e0a8;border-radius:2px}
+#shouyi .sy-crow .nm{color:#dbe3fa;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:12.5px;text-align:right;white-space:nowrap}
+#shouyi .sy-crow .st{font-size:11.5px;color:var(--dim);text-align:center;white-space:nowrap}
 #shouyi .sy-crow.on .st{color:#8fe3a6}
 #shouyi .sy-crow .op{display:flex;gap:4px;justify-content:center}
-#shouyi .sy-crow .btn{padding:3px 7px;font-size:11.5px;min-width:50px}
-#shouyi .sy-crow .v{font-variant-numeric:tabular-nums;font-size:12px;color:#aab4d4;text-align:right;white-space:nowrap}
+#shouyi .sy-crow .btn{padding:3px 8px;font-size:11.5px;min-width:48px;line-height:1.3}
+#shouyi .sy-crow .v{font-variant-numeric:tabular-nums;font-size:12px;color:#b7c1de;text-align:right;white-space:nowrap}
 #shouyi .sy-crow .v.w{color:var(--gold)}
 #shouyi .sy-crow .v.tot{color:#e8c37a;font-weight:700}
 #shouyi .sy-crow .v.cost{color:#e08a8a}
-/* r212：本轮配方构成条，混用配方时显示各档次数与加权成本 */
-#shouyi .sy-mbar{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;
-  font-size:11px;color:var(--dim);padding:2px 10px 4px}
-#shouyi .sy-mbar b{color:#e8c37a;font-weight:700;font-variant-numeric:tabular-nums}
 #shouyi .sy-crow.locked .v{color:#8fe3a6}
 #shouyi .sy-crow .sp{flex:1}
 /* r202/r203：本次实时行（动态）与下方固定台账区分；只换底色，不改表格风格 */
@@ -3052,6 +3051,14 @@ setTimeout(fitPanel,300);
   background:#1b2440;color:#cdd6f4;font-family:inherit;font-size:12px;cursor:pointer;transition:.15s}
 #shouyi .sy-pager button:hover:not(:disabled){border-color:#6f8ff5;color:#fff}
 #shouyi .sy-pager button:disabled{opacity:.38;cursor:default}
+/* r234：体活统计参数区——从挤成一行的文字改成整齐的参数网格，单位紧贴数值 */
+#shouyi .sy-info-bar{padding:9px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:10px;background:#141a2e}
+#shouyi .sy-info-title{display:flex;align-items:center;gap:8px}
+#shouyi .sy-info-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:6px 16px;margin-top:7px}
+#shouyi .sy-info-item{display:flex;align-items:baseline;gap:5px;min-width:0;white-space:nowrap;
+  font-size:11.5px;color:var(--dim)}
+#shouyi .sy-info-item .sy-readval{min-width:40px;font-size:13px}
+#shouyi .sy-info-item .u{font-size:10.5px;opacity:.8}
 /* r231：体活方式页签（炼药/烹饪/家具/卖符/三打/合宝石） */
 #shouyi .sy-act-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
 #shouyi .sy-act-tabs .al-tab{min-width:56px;text-align:center}
@@ -3119,16 +3126,16 @@ setTimeout(fitPanel,300);
       </div>
       <div id="sy_act_alchemy" class="sy-act-pane">
       <!-- r201：体活信息并入本块，只读展示；等级/上限/单价/成本/成功率全部自动取数，本页不输入 -->
-      <div id="sy_info_bar" style="padding:8px 10px;margin-bottom:8px;border:1px dashed #3d486e;border-radius:9px;background:#141a2e">
-        <div class="sy-chips" style="gap:14px 22px;flex-wrap:wrap;align-items:center">
-          <span class="lb">体活信息 <span class="tag ok">自动取数 · 只读</span></span>
-          <span>等级 <b class="sy-readval" id="sy_lv_view">—</b> 级</span>
-          <span>活力上限 <b class="sy-readval" id="sy_capHl_view">—</b> 点</span>
-          <span>体力上限 <b class="sy-readval" id="sy_capTl_view">—</b> 点</span>
-          <span>三药单价 <b class="sy-readval" id="sy_p3_view">—</b> 万/个</span>
-          <span>金创单价 <b class="sy-readval" id="sy_pjc_view">—</b> 万/个</span>
-          <span>成功率 <b class="sy-readval" id="sy_rate_view">50.0%</b></span>
-          <span>当前配方成本 <b class="sy-readval" id="sy_cost_view">0.30</b> 万/次</span>
+      <div id="sy_info_bar" class="sy-info-bar">
+        <div class="sy-info-title"><span class="lb">体活信息</span> <span class="tag ok">自动取数 · 只读</span></div>
+        <div class="sy-info-grid">
+          <div class="sy-info-item"><span class="k">等级</span><b class="sy-readval" id="sy_lv_view">—</b><span class="u">级</span></div>
+          <div class="sy-info-item"><span class="k">活力上限</span><b class="sy-readval" id="sy_capHl_view">—</b><span class="u">点</span></div>
+          <div class="sy-info-item"><span class="k">体力上限</span><b class="sy-readval" id="sy_capTl_view">—</b><span class="u">点</span></div>
+          <div class="sy-info-item"><span class="k">三药单价</span><b class="sy-readval" id="sy_p3_view">—</b><span class="u">万/个</span></div>
+          <div class="sy-info-item"><span class="k">金创单价</span><b class="sy-readval" id="sy_pjc_view">—</b><span class="u">万/个</span></div>
+          <div class="sy-info-item"><span class="k">成功率</span><b class="sy-readval" id="sy_rate_view">50.0%</b></div>
+          <div class="sy-info-item"><span class="k">当前配方成本</span><b class="sy-readval" id="sy_cost_view">0.30</b><span class="u">万/次</span></div>
         </div>
         <input type="hidden" id="sy_lv"><input type="hidden" id="sy_cap">
         <input type="hidden" id="sy_p3"><input type="hidden" id="sy_pjc">
@@ -8880,14 +8887,13 @@ function syAfterSwitch(){
       return;
     }
     box.className = 'sy-cchars';
-    /* r231：记录在线表（图1）——只记在线事实：角色/操作/状态/活力/体力/在线时长/消耗点卡/点卡价值。
-       不再显示炼药收益、成本、成功率等，和体活策略彻底解耦；点数与点卡价值是纯在线信息。 */
+    /* r234：记录在线表——只记在线事实，和体活策略彻底解耦；表头压成一行，与数据行共用一套网格。 */
     const head = '<div class="sy-chead">'
       + '<span>角色</span><span class="op">操作</span><span>状态</span>'
       + '<span class="r">在线时长</span>'
       + '<span class="r">活力</span><span class="r">体力</span>'
-      + '<span class="r">消耗点卡<br><i>(点)</i></span>'
-      + '<span class="r">点卡价值<br><i>(元)</i></span>'
+      + '<span class="r">消耗点卡<i>(点)</i></span>'
+      + '<span class="r">点卡价值<i>(元)</i></span>'
       + '</div>';
     const n0 = function(x){ return (x === undefined || x === null || !isFinite(x)) ? '—' : String(Math.round(x)); };
     const n2 = function(x){ return (x === undefined || x === null || !isFinite(x)) ? '—' : x.toFixed(2); };

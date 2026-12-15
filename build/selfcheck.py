@@ -903,8 +903,12 @@ def main():
             }
             var st=row?row.children[2].getBoundingClientRect():null;
             var du=row?row.children[3].getBoundingClientRect():null;
+            var boxEl=document.querySelector('#shouyi .sy-cchars');
+            var bcs=boxEl?getComputedStyle(boxEl):null;
+            var rcs=row?getComputedStyle(row):null;
             return {cols:cols,n:cols.length,cells:cells,hasMbar:hasMbar,hasPt:hasPt,hasPtY:hasPtY,hasBrew:hasBrew,
-                    align:align,statusW:st?Math.round(st.width):0,durW:du?Math.round(du.width):0};
+                    align:align,statusW:st?Math.round(st.width):0,durW:du?Math.round(du.width):0,
+                    boxBorder:bcs?bcs.borderTopWidth:'',rowRadius:rcs?rcs.borderRadius:''};
           }catch(e){ return {err:String(e&&e.stack||e)}; }
         })()""")
         _cols = r.get("cols") if isinstance(r, dict) else None
@@ -913,8 +917,9 @@ def main():
                and not r.get("hasMbar") and r.get("hasPt") and r.get("hasPtY") and not r.get("hasBrew")
                and _cols and _cols[0] == "角色" and _cols[2] == "状态" and _cols[3] == "在线时长"
                and _align and len(_align) == 8 and all(abs(x["dx"]) <= 2 and abs(x["dw"]) <= 2 for x in _align)
-               and 0 < r.get("statusW", 0) <= 80 and r.get("durW", 0) >= 110)
-        check("解耦 r231/r233：记录在线表 8 列一一对齐，状态列不虚宽（≤80px）",
+               and 0 < r.get("statusW", 0) <= 80 and r.get("durW", 0) >= 90
+               and r.get("boxBorder") == "1px" and r.get("rowRadius") == "0px")
+        check("解耦 r234：记录在线是统一外框数据表，8 列一一对齐、无每行圆角块",
               _ok, r)
 
         # 8Q) r231/r233：体活方式页签（6 个）+ 炼药按天统计 10 列（日期可见），净收益=产出-成本不扣点卡
