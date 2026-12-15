@@ -482,9 +482,13 @@ def main():
           var u = S.unionById(base,extra), m={};
           u.forEach(function(x){ m[x.id]=x; });
           var clean = S.applyTombstones([{id:'a',at:100},{id:'b',at:100}], {a:Date.now()});
-          // 方向锁：伪造一份更旧的对方快照，必须被拒绝
+          // 方向锁：伪造一份更旧的对方快照，必须被拒绝。
+          // r232 后点卡/收支账里的角色也算活跃引用；先清掉本用例前面留下的墓碑，
+          // 避免误触发「墓碑误标活跃角色」救援分支，把方向锁用例变成救援用例。
+          MZ3.write('tombstones', {});
           var nowSnap = S.snapshot(), old = JSON.parse(JSON.stringify(nowSnap));
           old.lastWriteAt = nowSnap.lastWriteAt - 100000;
+          old.domains.tombstones = {};
           S.applyPull(JSON.stringify(old));
           var statText = (document.getElementById('sync_stat')||{}).textContent || '';
           return {
@@ -832,6 +836,153 @@ def main():
         check("资产 r230：区内角色一行一个（无标题行）+ 账号名可见 + 按账号排序未绑定排最后",
               _no_grp_row and _acct_shown and _bind_last,
               {"noGrpRow": _no_grp_row, "acctShown": _acct_shown, "bindLast": _bind_last})
+
+        # 8O) r231：单号下线即时扣点（在线记录自带 atMs/segId），重复下线不双扣，关机收口不再重扣
+        r = t.ev(r"""(function(){
+          try{
+            var d = MZ3.read('assets', {}) || {};
+            d.accounts = [{id:'acc_a', name:'A'}];
+            d.chars = [{id:'ch_a', name:'甲', accountId:'acc_a', serverId:'sv_a'}];
+            MZ3.write('assets', d);
+            MZ3.write('calibs', [{id:'c_a', accountId:'acc_a', at:'2020-01-01', points:1000}]);
+            MZ3.write('topups', []); MZ3.write('sessions', []);
+            var dd = SYPages.load();
+            dd.pages.forEach(function(pg){ pg.charTimers = []; });
+            if(!dd.pages.length) dd.pages.push(SYPages.blankPage({serverId:'sv_a'}));
+            var p = dd.pages[0]; p.charTimers = []; SYPages.save();
+            SYPages.setActive(p.id);
+            var before = MZPoints.balance('acc_a');
+            var ST = window.__syTimer;
+            ST.startChar('ch_a');                    // 单号上线
+            var pg = SYPages.active(), tt = (pg.charTimers||[]).filter(function(x){return x.id==='ch_a';})[0];
+            tt.start = Date.now() - Math.round(0.5*3600000);  // 模拟已在线半小时
+            SYPages.save();
+            ST.endChar('ch_a');                      // 单号下线 → 立即扣点
+            var ss = MZ3.read('sessions') || [];
+            var auto = ss.filter(function(x){ return x && x.source==='auto'; });
+            var after1 = MZPoints.balance('acc_a');
+            ST.endChar('ch_a');                      // 重复下线：已不在计时，忽略，不双扣
+            var ss2 = MZ3.read('sessions') || [];
+            var after2 = MZPoints.balance('acc_a');
+            return { before:before, after1:after1, after2:after2,
+                     n:auto.length, n2:ss2.length,
+                     hasAtMs: !!(auto[0] && Number(auto[0].atMs)>0),
+                     hasSegId: !!(auto[0] && auto[0].segId) };
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        check("解耦 r231：单号下线即时扣点（自带 atMs/segId），重复收口不双扣",
+              r and not r.get("err") and r.get("before") == 1000
+              and r.get("after1") == 997 and r.get("after2") == 997
+              and r.get("n") == 1 and r.get("n2") == 1
+              and r.get("hasAtMs") and r.get("hasSegId"), r)
+
+        # 8P) r231：记录在线表只记在线信息（8 列：角色/操作/状态/活力/体力/在线时长/消耗点卡/点卡价值）
+        r = t.ev(r"""(function(){
+          try{
+            var tb=document.querySelector('#tabs button[data-t="shouyi"]'); if(tb)tb.click();
+            var d=MZ3.read('assets',{})||{};
+            d.servers=[{id:'sv_v',name:'测试区V',syDaily:true,syCharId:'cv'}];
+            d.chars=[{id:'cv',name:'大号V',serverId:'sv_v',accountId:'av'}];
+            d.accounts=[{id:'av',name:'AV'}];
+            MZ3.write('assets',d); SYPages.syncFromAssets();
+            window.__syTimer.renderChars();
+            var head=document.querySelector('#shouyi .sy-chead');
+            var cols=head?Array.prototype.map.call(head.children,function(x){return x.textContent.replace(/\s+/g,'');}):[];
+            var row=document.querySelector('#shouyi .sy-crow');
+            var cells=row?row.children.length:0;
+            var hasMbar=!!document.querySelector('#shouyi .sy-mbar');
+            var hasPt=!!document.querySelector('[data-char-pt="cv"]');
+            var hasPtY=!!document.querySelector('[data-char-ptyuan="cv"]');
+            var hasBrew=!!document.querySelector('[data-char-brw="cv"]');
+            return {cols:cols,n:cols.length,cells:cells,hasMbar:hasMbar,hasPt:hasPt,hasPtY:hasPtY,hasBrew:hasBrew};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _cols = r.get("cols") if isinstance(r, dict) else None
+        _ok = (r and not r.get("err") and r.get("n") == 8 and r.get("cells") == 8
+               and not r.get("hasMbar") and r.get("hasPt") and r.get("hasPtY") and not r.get("hasBrew")
+               and _cols and _cols[0] == "角色" and _cols[2] == "状态" and "在线时长" in _cols)
+        check("解耦 r231：记录在线表 8 列（无炼药收益/配方条，含消耗点卡与点卡价值）",
+              _ok, r)
+
+        # 8Q) r231：体活方式页签（6 个）+ 炼药按天统计 9 列，净收益=产出-成本不扣点卡
+        r = t.ev(r"""(function(){
+          try{
+            var tabs=document.querySelectorAll('#sy_act_tabs .al-tab');
+            var names=Array.prototype.map.call(tabs,function(b){return b.textContent.trim();});
+            // 造一天炼药数据：次数10 三药6 金创4 单价 三药2 / 金创0.5 成本 1.5
+            var dd=SYPages.load(); var pg=SYPages.active();
+            pg.alchemy=pg.alchemy||{months:{}};
+            pg.alchemy.months={'2099-01':{days:{'2099-01-05':{n:10,n3:6,njc:4,cost:1.5,income:6*2+4*0.5,p3:2,pjc:0.5}}}};
+            SYPages.save(); window.alRender();
+            var body=document.getElementById('sy_alchemy_day_body');
+            var row=body?body.querySelector('tr[title="2099-01-05"]'):null;
+            var cells=row?Array.prototype.map.call(row.children,function(x){return x.textContent.trim();}):[];
+            // 切到烹饪页签
+            window.__syActivityTab('cooking');
+            var alchHidden=document.getElementById('sy_act_alchemy').style.display==='none';
+            var cookShown=document.getElementById('sy_act_cooking').style.display!=='none';
+            window.__syActivityTab('alchemy');
+            var legacy=!!document.getElementById('sy_legacy_detail');
+            var led=!!document.getElementById('sy_ledger_tab');
+            return {names:names,n:names.length,cells:cells,alchHidden:alchHidden,cookShown:cookShown,legacy:legacy,led:led};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _cells = r.get("cells") if isinstance(r, dict) else []
+        # 净收益 = income(14) - cost(1.5) = 12.50；总收益 14.00；成功率 60.0%
+        _ok = (r and not r.get("err") and r.get("n") == 6
+               and r.get("names") == ['炼药','烹饪','家具','卖符','三打','合宝石']
+               and len(_cells) == 9 and _cells[0] == '10' and _cells[3] == '60.00%'
+               and _cells[7] == '14.00' and _cells[8] == '12.50'
+               and r.get("alchHidden") and r.get("cookShown") and r.get("legacy") and r.get("led"))
+        check("解耦 r231：体活 6 页签 + 炼药按天 9 列（净收益=产出-成本不扣点卡）+ 老台账保留",
+              _ok, r)
+
+        # 8R) r231：常用查询「体活计算器」卡片，纯函数确定输出（等级109/养生50/健身50）
+        r = t.ev(r"""(function(){
+          try{
+            var card=document.getElementById('tiHuoCalc');
+            if(!card) return {err:'no card'};
+            function set(id,v){var e=document.getElementById(id); if(!e) return; e.value=v;}
+            set('th_lv',109); set('th_ys',50); set('th_js',50);
+            var out=calcTiHuo();
+            function txt(id){var e=document.getElementById(id); return e?e.textContent.trim():null;}
+            var calcDetail=!!document.getElementById('sy_calc_detail');
+            return {out:out, rec:txt('th_rec'), rech:txt('th_rech'), shopn:txt('th_shopn'),
+                    shopv:txt('th_shopv'), fullhl:txt('th_fullhl'), fulltl:txt('th_fulltl'),
+                    calcDetail:calcDetail, title:card.getAttribute('data-t')};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _o = r.get("out") if isinstance(r, dict) else None
+        # 上限=50+109*5+50*4=795；单次=⌊7.95⌋+⌊2.18⌋+2=7+2+2=11；每小时=132；卖店=132/40=3.3；价值=0.99万
+        _ok = (r and not r.get("err") and _o and _o.get("capHl") == 795 and _o.get("recHl") == 11
+               and _o.get("rechHl") == 132 and abs(_o.get("shopN",0) - 3.3) < 0.001
+               and abs(_o.get("shopV",0) - 0.99) < 0.001
+               and r.get("rec") == '11.00 / 11.00 点' and r.get("shopv") == '0.99 万'
+               and not r.get("calcDetail"))
+        check("解耦 r231：常用查询体活计算器纯函数输出正确 + 旧计算过程块已删",
+              _ok, r)
+
+        # 8S) r232：点卡/收支账引用的老角色也算活跃，空机器首次拉取不被墓碑误删
+        r = t.ev(r"""(function(){
+          try{
+            var snap={domains:{
+              assets:{chars:[{id:'c_keep1',name:'点卡角色'},{id:'c_keep2',name:'收支角色'},{id:'c_del',name:'真删除'}]},
+              sessions:[{id:'s1',charId:'c_keep1',hours:1}],
+              ledger:{sales:[{id:'l1',charId:'c_keep2'}],withdrawals:[],misc:[]},
+              tombstones:{c_keep1:1,c_keep2:1,c_del:1}
+            }};
+            var active=window.__mzSync.activeRefIds(snap);
+            var tombs=JSON.parse(JSON.stringify(snap.domains.tombstones));
+            Object.keys(active).forEach(function(id){ if(tombs[id]) delete tombs[id]; });
+            var kept=window.__mzSync.applyTombstones(snap.domains.assets,tombs).chars
+                       .map(function(x){return x.id;});
+            return {active:Object.keys(active).sort(),kept:kept};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        check("同步 r232：点卡/收支账引用的角色不会被墓碑误删（真删除仍被过滤）",
+              r and not r.get("err")
+              and r.get("active") == ["c_keep1", "c_keep2"]
+              and r.get("kept") == ["c_keep1", "c_keep2"], r)
 
         # 6) 无 JS 异常
         errs = t.ev("(function(){ try{ return JSON.stringify(window.__errs||[]); }catch(e){ return '[]'; } })()")
