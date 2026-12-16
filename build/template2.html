@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r234</div>
+        <div class="ver">V5.4 · r235</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3006,13 +3006,14 @@ setTimeout(fitPanel,300);
    统一外框；表头与数据行共用同一套 grid；行间只留细分隔线；角色列吃掉剩余宽度，右侧不再空白。 */
 #shouyi .sy-cchars{display:block;margin:8px 0 2px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#111830}
 #shouyi .sy-chead,#shouyi .sy-crow{display:grid;
-  grid-template-columns:minmax(140px,1fr) 120px 72px 100px 60px 60px 84px 84px;
+  grid-template-columns:150px 120px 72px minmax(140px,1fr) 60px 60px 84px 84px;
   align-items:center;gap:0 10px;padding:0 12px}
 #shouyi .sy-chead{min-height:34px;background:#18213a;border-bottom:1px solid var(--line);
   font-size:10.5px;color:var(--dim);line-height:1.2}
 #shouyi .sy-chead > span{display:flex;align-items:center;min-height:34px}
 #shouyi .sy-chead .op{justify-content:center}
 #shouyi .sy-chead .r{justify-content:flex-end;text-align:right}
+#shouyi .sy-chead .dur-h{justify-content:center;text-align:center}
 #shouyi .sy-chead i{font-style:normal;opacity:.6;font-size:9.5px;margin-left:3px}
 #shouyi .sy-crow{min-height:38px;border-bottom:1px solid rgba(255,255,255,.045);position:relative}
 #shouyi .sy-crow:last-child{border-bottom:0}
@@ -3020,7 +3021,7 @@ setTimeout(fitPanel,300);
 #shouyi .sy-crow.on{background:rgba(111,143,245,.10)}
 #shouyi .sy-crow.on::before{content:'';position:absolute;left:0;top:8px;bottom:8px;width:2px;background:#57e0a8;border-radius:2px}
 #shouyi .sy-crow .nm{color:#dbe3fa;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:12.5px;text-align:right;white-space:nowrap}
+#shouyi .sy-crow .dur{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:700;font-size:13px;text-align:center;white-space:nowrap}
 #shouyi .sy-crow .st{font-size:11.5px;color:var(--dim);text-align:center;white-space:nowrap}
 #shouyi .sy-crow.on .st{color:#8fe3a6}
 #shouyi .sy-crow .op{display:flex;gap:4px;justify-content:center}
@@ -8890,7 +8891,7 @@ function syAfterSwitch(){
     /* r234：记录在线表——只记在线事实，和体活策略彻底解耦；表头压成一行，与数据行共用一套网格。 */
     const head = '<div class="sy-chead">'
       + '<span>角色</span><span class="op">操作</span><span>状态</span>'
-      + '<span class="r">在线时长</span>'
+      + '<span class="dur-h">在线时长</span>'
       + '<span class="r">活力</span><span class="r">体力</span>'
       + '<span class="r">消耗点卡<i>(点)</i></span>'
       + '<span class="r">点卡价值<i>(元)</i></span>'

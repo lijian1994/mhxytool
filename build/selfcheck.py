@@ -919,7 +919,7 @@ def main():
                and _align and len(_align) == 8 and all(abs(x["dx"]) <= 2 and abs(x["dw"]) <= 2 for x in _align)
                and 0 < r.get("statusW", 0) <= 80 and r.get("durW", 0) >= 90
                and r.get("boxBorder") == "1px" and r.get("rowRadius") == "0px")
-        check("解耦 r234：记录在线是统一外框数据表，8 列一一对齐、无每行圆角块",
+        check("解耦 r235：记录在线是统一外框数据表，角色列固定、弹性空白给在线时长，8 列对齐",
               _ok, r)
 
         # 8Q) r231/r233：体活方式页签（6 个）+ 炼药按天统计 10 列（日期可见），净收益=产出-成本不扣点卡
