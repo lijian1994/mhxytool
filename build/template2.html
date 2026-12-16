@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r235</div>
+        <div class="ver">V5.4 · r236</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -3078,6 +3078,17 @@ setTimeout(fitPanel,300);
 #shouyi #sy_alchemy_day_tab th .th-u{color:var(--dim);font-weight:400;font-size:10px}
 #shouyi #sy_alchemy_day_tab td.net{color:var(--gold);font-weight:700}
 #shouyi #sy_alchemy_day_tab tbody tr:hover td,#shouyi #sy_alchemy_method_tab tbody tr:hover td{background:rgba(111,143,245,.07)}
+/* r236：家具按天统计表，沿用炼药按天表同一套视觉分组 */
+#shouyi #sy_furniture_day_tab{width:100%;table-layout:fixed}
+#shouyi #sy_furniture_day_tab th,#shouyi #sy_furniture_day_tab td{padding:6px 8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#shouyi #sy_furniture_day_tab thead th{color:var(--dim);font-size:11px;font-weight:600;line-height:1.25;border-bottom:1px solid var(--line)}
+#shouyi #sy_furniture_day_tab td{text-align:right;font-size:12px;color:#cdd6f4}
+#shouyi #sy_furniture_day_tab td.day{text-align:left;color:#9fb0d6;font-size:11.5px}
+#shouyi #sy_furniture_day_tab th:first-child{text-align:left}
+#shouyi #sy_furniture_day_tab th.sep,#shouyi #sy_furniture_day_tab td.sep{border-left:1px solid var(--line)}
+#shouyi #sy_furniture_day_tab th .th-u{color:var(--dim);font-weight:400;font-size:10px}
+#shouyi #sy_furniture_day_tab td.income{color:var(--gold);font-weight:700}
+#shouyi #sy_furniture_day_tab tbody tr:hover td{background:rgba(111,143,245,.07)}
 </style>
 
 <div class="grp" style="margin-bottom:12px" id="sy_page_bar">
@@ -3261,7 +3272,42 @@ setTimeout(fitPanel,300);
       <div class="sy-note" style="margin-top:6px">「每个三药净成本」= 材料成本扣掉金创药卖价后，摊到每个三药上；比较哪种炼药方式划算看这一列。此表只取按天录入的新数据，与旧台账无关。</div>
       </div><!-- /sy_act_alchemy -->
       <div id="sy_act_cooking" class="sy-act-pane" style="display:none"><div class="sy-act-empty">烹饪体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
-      <div id="sy_act_furniture" class="sy-act-pane" style="display:none"><div class="sy-act-empty">家具体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
+      <div id="sy_act_furniture" class="sy-act-pane" style="display:none">
+      <!-- r236：家具页——成本无法计算，只按录入数量 × 区服物价档案单价算收益；结构模仿炼药页 -->
+      <div id="fu_info_bar" class="sy-info-bar">
+        <div class="sy-info-title"><span class="lb">家具物价</span> <span class="tag ok">取自区服物价档案 · 只读</span></div>
+        <div class="sy-info-grid">
+          <div class="sy-info-item"><span class="k">所属区服</span><b class="sy-readval" id="fu_server_view" style="min-width:auto">—</b></div>
+          <div class="sy-info-item"><span class="k">1级家具单价</span><b class="sy-readval" id="fu_p1_view">—</b><span class="u">万/个</span></div>
+          <div class="sy-info-item"><span class="k">2级家具单价</span><b class="sy-readval" id="fu_p2_view">—</b><span class="u">万/个</span></div>
+        </div>
+        <div class="sy-note" style="margin-top:6px">家具成本无法计算，本页只统计产出收益：收益 = 数量 × 区服物价档案单价，不扣成本、不含点卡。单价到「账号资产 → 区服物价档案」填写；没填时收益记「—」，补填后按当天快照自动显示。</div>
+      </div>
+      <div class="sy-in" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr))">
+        <div class="f"><span class="lbl">1级家具</span><input id="fu_n1" type="number" min="0" step="1" placeholder="非负整数"><span class="u">个</span></div>
+        <div class="f"><span class="lbl">2级家具</span><input id="fu_n2" type="number" min="0" step="1" placeholder="非负整数"><span class="u">个</span></div>
+        <div class="f"><button class="btn" id="fu_add" style="padding:6px 16px">记一次</button></div>
+      </div>
+      <div id="fu_now" class="sy-note" style="margin-top:6px">本次：还没记录。一级、二级数量任选其一填，收益按区服物价单价自动算。</div>
+      <div class="sy-note" id="fu_validate_hint" style="margin-top:4px;color:#ff8b8b">输入校验：一级/二级家具个数必须是非负整数，两个都填 0 不写入；小数、负数、文字、符号一律拒绝。</div>
+      <div class="sy-live-cap" style="margin-top:12px">家具统计（按天 · 只算手动录入 · 不扣成本/点卡）</div>
+      <div class="scroll" style="max-height:none">
+        <table class="sy-tab" id="sy_furniture_day_tab">
+          <colgroup>
+            <col style="width:112px"><col style="width:96px"><col style="width:96px">
+            <col class="sep" style="width:112px"><col style="width:112px">
+            <col class="sep" style="width:116px">
+          </colgroup>
+          <thead><tr>
+            <th>日期</th><th>1级家具</th><th>2级家具</th>
+            <th class="sep" title="当天录入时的1级家具单价快照（万/个）">1级单价<br><span class="th-u">万/个</span></th>
+            <th title="当天录入时的2级家具单价快照（万/个）">2级单价<br><span class="th-u">万/个</span></th>
+            <th class="sep" title="1级×单价 + 2级×单价，不扣成本（万两）">收益<br><span class="th-u">万两</span></th>
+          </tr></thead>
+          <tbody id="sy_furniture_day_body"><tr><td colspan="6" style="color:var(--dim);font-size:12px">还没有家具记录，点上方「记一次」开始</td></tr></tbody>
+        </table>
+      </div>
+      </div>
       <div id="sy_act_fu" class="sy-act-pane" style="display:none"><div class="sy-act-empty">卖符体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
       <div id="sy_act_sanda" class="sy-act-pane" style="display:none"><div class="sy-act-empty">三打体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
       <div id="sy_act_gem" class="sy-act-pane" style="display:none"><div class="sy-act-empty">合宝石体活尚未启用。<br>此页签已预留，后续按手动录入 + 按天统计的方式接入，不影响炼药与在线数据。</div></div>
@@ -3974,6 +4020,112 @@ window.SYPages = (function(){
   });
   try{ showAct(localStorage.getItem('sy_act_tab') || 'alchemy'); }catch(e){ showAct('alchemy'); }
   window.__syActivityTab = showAct;
+
+  /* r236：家具页——成本无法计算，按录入的 1级/2级家具数量 × 区服物价档案单价算收益。
+     数据挂当前页 furniture.months.days，随 syPages 一起同步；不碰炼药域、不碰在线时长。 */
+  (function(){
+    const F$ = function(id){ return document.getElementById(id); };
+    function f2(n){ if(n === null || n === undefined || !isFinite(n)) return '—'; return (Math.round(n * 100) / 100).toFixed(2); }
+    function ymd(dt){ return dt.getFullYear() + '-' + ('0' + (dt.getMonth()+1)).slice(-2) + '-' + ('0' + dt.getDate()).slice(-2); }
+    function ym(dt){ return dt.getFullYear() + '-' + ('0' + (dt.getMonth()+1)).slice(-2); }
+    function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+    function data(){ const p = SYPages.active(); return (p && p.furniture) || { months: {} }; }
+    function save(d){ const p = SYPages.active(); if(p){ p.furniture = d; SYPages.save(); } }
+    /* 从区服物价档案取家具单价，>0 才算有效；当前页没绑区服就返回 null */
+    function price(name){
+      const pg = SYPages.active(); if(!pg || !pg.serverId) return null;
+      try{
+        const ad = (window.MZ3 ? MZ3.read('assets', {}) : {}) || {};
+        const sv = (ad.servers || []).filter(function(s){ return s && s.id === pg.serverId; })[0];
+        const raw = sv && sv.priceBook ? sv.priceBook[name] : null;
+        if(raw === undefined || raw === null || raw === '') return null;
+        const n = Number(raw);
+        return (isFinite(n) && n > 0) ? n : null;
+      }catch(e){ return null; }
+    }
+    function strictInt(id){
+      const el = F$(id);
+      const raw = ((el && el.value) === undefined || el.value === null) ? '' : String(el.value).trim();
+      if(!/^\d+$/.test(raw)) return null;
+      const v = Number(raw);
+      return (isFinite(v) && v <= 1000000 && Math.floor(v) === v) ? v : null;
+    }
+    function reject(id, msg){
+      const box = F$('fu_now'); if(box) box.textContent = '输入不合法：' + msg + '（本次未写入）';
+      const hint = F$('fu_validate_hint');
+      if(hint) hint.textContent = '输入不合法：' + msg + '（本次未写入）。1级/2级家具个数必须是非负整数，不能都是 0。';
+      const el = F$(id); if(el) el.focus();
+      return false;
+    }
+    function refreshInfo(){
+      const pg = SYPages.active() || {};
+      const sm = SYPages.serverName ? SYPages.serverName(pg.serverId) : '';
+      const sv = F$('fu_server_view'); if(sv) sv.textContent = sm || pg.serverName || '—';
+      const a = F$('fu_p1_view'); if(a) a.textContent = f2(price('1级家具'));
+      const b = F$('fu_p2_view'); if(b) b.textContent = f2(price('2级家具'));
+    }
+    function add(){
+      const n1 = strictInt('fu_n1'), n2 = strictInt('fu_n2');
+      if(n1 === null) return reject('fu_n1', '1级家具个数必须是非负整数');
+      if(n2 === null) return reject('fu_n2', '2级家具个数必须是非负整数');
+      if(n1 === 0 && n2 === 0) return reject('fu_n1', '1级和2级家具不能都是 0');
+      const now = new Date(), mk = ym(now), dk = ymd(now);
+      const p1 = price('1级家具'), p2 = price('2级家具');
+      const d = data(); d.months = d.months || {};
+      d.months[mk] = d.months[mk] || { days: {} };
+      d.months[mk].days = d.months[mk].days || {};
+      const rec = d.months[mk].days[dk] || { n1: 0, n2: 0, p1: null, p2: null };
+      rec.n1 += n1; rec.n2 += n2;
+      if(p1 !== null) rec.p1 = p1;
+      if(p2 !== null) rec.p2 = p2;
+      d.months[mk].days[dk] = rec;
+      save(d);
+      const inc = (p1 !== null && p2 !== null) ? n1 * p1 + n2 * p2 : null;
+      const box = F$('fu_now');
+      if(box) box.textContent = '本次：1级家具 ' + n1 + ' 个 / 2级家具 ' + n2 + ' 个'
+        + '，单价 ' + f2(p1) + ' / ' + f2(p2) + ' 万/个，收益 ' + f2(inc) + ' 万两'
+        + (inc === null ? '（物价档案未填家具单价，补填后自动显示收益）' : '');
+      F$('fu_n1').value = ''; F$('fu_n2').value = '';
+      render();
+    }
+    function render(){
+      const body = F$('sy_furniture_day_body'); if(!body) return;
+      const d = data(), days = {};
+      Object.keys(d.months || {}).forEach(function(k){
+        const dd = (d.months[k] || {}).days || {};
+        Object.keys(dd).forEach(function(dk){ days[dk] = dd[dk]; });
+      });
+      const keys = Object.keys(days).sort().reverse().slice(0, 60);
+      if(!keys.length){
+        body.innerHTML = '<tr><td colspan="6" style="color:var(--dim);font-size:12px">还没有家具记录，点上方「记一次」开始</td></tr>';
+        return;
+      }
+      body.innerHTML = keys.map(function(k){
+        const r = days[k] || {};
+        const n1 = Number(r.n1) || 0, n2 = Number(r.n2) || 0;
+        const p1 = (r.p1 !== undefined && r.p1 !== null) ? r.p1 : price('1级家具');
+        const p2 = (r.p2 !== undefined && r.p2 !== null) ? r.p2 : price('2级家具');
+        const inc = (p1 !== null && p1 !== undefined && p2 !== null && p2 !== undefined) ? n1 * p1 + n2 * p2 : null;
+        return '<tr title="' + esc(k) + '">'
+          + '<td class="day">' + esc(k) + '</td>'
+          + '<td class="v">' + n1 + '</td>'
+          + '<td class="v">' + n2 + '</td>'
+          + '<td class="v sep">' + f2(p1) + '</td>'
+          + '<td class="v">' + f2(p2) + '</td>'
+          + '<td class="v income">' + f2(inc) + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+    const addBtn = F$('fu_add'); if(addBtn) addBtn.addEventListener('click', add);
+    /* 页签切到家具、或区服页切换时刷新单价与统计 */
+    const tabs = F$('sy_act_tabs');
+    if(tabs) tabs.addEventListener('click', function(e){
+      const b = e.target.closest && e.target.closest('[data-act="furniture"]');
+      if(b){ refreshInfo(); render(); }
+    });
+    window.__fu = { add: add, render: render, refreshInfo: refreshInfo, price: price, strictInt: strictInt };
+    refreshInfo(); render();
+  })();
   window.alRender = render;
   window.__syLedgerPager = {
     page: function(){ const p = SYPages.active(); return Number(LEDGER_PAGE[(p && p.id) || '']) || 1; },

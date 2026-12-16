@@ -986,6 +986,62 @@ def main():
         check("解耦 r231：常用查询体活计算器纯函数输出正确 + 旧计算过程块已删",
               _ok, r)
 
+        # 8R2) r236：家具页——按1级/2级录入数量 × 区服物价单价算收益，不计算成本
+        r = t.ev(r"""(function(){
+          try{
+            var a=MZ3.read('assets',{})||{};
+            a.servers=[{id:'sv_f',name:'家具测试区',syDaily:true,syCharId:'cf',
+                        priceBook:{'1级家具':2.5,'2级家具':4}}];
+            a.chars=[{id:'cf',name:'家具号',serverId:'sv_f',accountId:'af'}];
+            a.accounts=[{id:'af',name:'AF'}];
+            MZ3.write('assets',a); SYPages.syncFromAssets();
+            var pg=SYPages.active(); if(!pg){return {err:'no page'};}
+            pg.serverId='sv_f'; SYPages.save();
+            window.__fu.refreshInfo();
+            var p1=window.__fu.price('1级家具'), p2=window.__fu.price('2级家具');
+            // 录入：1级3个、2级2个 => 3*2.5 + 2*4 = 15.5
+            document.getElementById('fu_n1').value='3';
+            document.getElementById('fu_n2').value='2';
+            window.__fu.add();
+            var d=JSON.parse(MZ3.exportAll()).domains.syPages;
+            var cur=d.pages.filter(function(x){return x.id===pg.id;})[0]||{};
+            var fm=cur.furniture||{months:{}};
+            var days={}; Object.keys(fm.months||{}).forEach(function(k){
+              var dd=(fm.months[k]||{}).days||{}; Object.keys(dd).forEach(function(dk){days[dk]=dd[dk];});
+            });
+            var dk=Object.keys(days).sort().pop();
+            var rec=days[dk]||{};
+            var body=document.getElementById('sy_furniture_day_body');
+            var cells=body&&body.querySelector('tr')?Array.prototype.map.call(body.querySelector('tr').children,function(x){return x.textContent.trim();}):[];
+            var headN=document.querySelectorAll('#sy_furniture_day_tab thead th').length;
+            // 校验：都填 0 不写入
+            var before=(rec.n1||0)+(rec.n2||0);
+            document.getElementById('fu_n1').value='0';
+            document.getElementById('fu_n2').value='0';
+            window.__fu.add();
+            var d2=JSON.parse(MZ3.exportAll()).domains.syPages;
+            var cur2=d2.pages.filter(function(x){return x.id===pg.id;})[0]||{};
+            var fm2=cur2.furniture||{months:{}};
+            var days2={}; Object.keys(fm2.months||{}).forEach(function(k){
+              var dd=(fm2.months[k]||{}).days||{}; Object.keys(dd).forEach(function(dk){days2[dk]=dd[dk];});
+            });
+            var after=Object.keys(days2).reduce(function(s,k){return s+(days2[k].n1||0)+(days2[k].n2||0);},0);
+            return {p1:p1,p2:p2,n1:rec.n1,n2:rec.n2,sp1:rec.p1,sp2:rec.p2,
+                    cells:cells,headN:headN,before:before,after:after,dk:dk};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _cells = r.get("cells") if isinstance(r, dict) else []
+        # 3*2.5 + 2*4 = 15.5 => 表格末列 15.50
+        _ok = (r and not r.get("err")
+               and r.get("p1") == 2.5 and r.get("p2") == 4
+               and r.get("n1") == 3 and r.get("n2") == 2
+               and r.get("sp1") == 2.5 and r.get("sp2") == 4
+               and r.get("headN") == 6 and len(_cells) == 6
+               and _cells[1] == '3' and _cells[2] == '2' and _cells[5] == '15.50'
+               and r.get("before") == 5 and r.get("after") == 5)
+        check("解耦 r236：家具页按数量×区服单价算收益（不计算成本）+ 全 0 拒绝写入",
+              _ok, r)
+
         # 8S) r232：点卡/收支账引用的老角色也算活跃，空机器首次拉取不被墓碑误删
         r = t.ev(r"""(function(){
           try{
