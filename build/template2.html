@@ -839,8 +839,22 @@ window.MZPoints = (function(){
   function listed(accountId){ return sumNet(salesOf(accountId).filter(function(r){
     return !(window.MZSaleTime && window.MZSaleTime.isSold(r));
   })); }
+  /* r239：手动对账差额留痕——不做余额扣减（calib 已吸收差额，再扣就双扣）。
+     before/after 是校准前后的系统点数，diff=before-after>0 表示游戏内消费掉的点。
+     挂到账号，随域同步；消费明细里展示，余额算法完全不读它。 */
+  function addAdjust(accountId, at, before, after, note){
+    if(!accountId || !(Number(before) > 0) || !(Number(after) >= 0)) return false;
+    const diff = Math.ceil(Number(before) - Number(after));
+    if(diff <= 0) return false;
+    var a = all('adjusts');
+    a.push({ id:uid('ad'), accountId:accountId, at:at || todayStr(),
+      before:Number(before), after:Number(after), diff:diff,
+      yuan:Math.round(diff / 10 * 100) / 100, note:note || '' });
+    MZ3.write('adjusts', a); return true;
+  }
   return { all:all, acctOfChar:acctOfChar, addTopup:addTopup, addCalib:addCalib,
-    addSession:addSession, del:del, balance:balance, ready:ready, waiting:waiting, listed:listed };
+    addSession:addSession, addAdjust:addAdjust, del:del, balance:balance,
+    ready:ready, waiting:waiting, listed:listed };
 })();
 </script>
 <div class="wrap">
@@ -850,7 +864,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r238</div>
+        <div class="ver">V5.4 · r241</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -10950,10 +10964,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
     }catch(e){}
   }
 
-  function sec(key, title, count, bodyHtml){
-    const off = collapsed()[key] ? ' collapsed' : '';
-    return '<div class="as-sec' + off + '" data-sec="' + key + '">'
-      + '<div class="as-cap"><span class="caret">▾</span>' + title + '<span class="cnt">（' + count + '）</span></div>'
+  function sec(key, title, count, bodyHtml, defaultOff){
+    /* r241：defaultOff 用于归档面板——首次默认收起；用户手动展开/收起后按 ui 里的值走 */
+    const col = collapsed();
+    const off = (col[key] !== undefined ? col[key] : !!defaultOff) ? ' collapsed' : '';
+    return '<div class="as-sec' + off + '" data-sec="' + key + '"'
+      + (defaultOff ? ' style="margin-top:14px;border-top:1px dashed var(--line);padding-top:12px"' : '')
+      + '><div class="as-cap"><span class="caret">▾</span>' + title + '<span class="cnt">（' + count + '）</span></div>'
       + '<div class="as-body">' + bodyHtml + '</div></div>';
   }
   /* 嵌套分组用的可折叠块（区服 / 账号组），key 前缀区分层级 */
@@ -10984,9 +11001,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       return;
     }
     const servers = sortedServers(d);
+    /* r241：活跃区服 / 归档区服分开渲染——归档区服收进独立折叠面板，
+       正在玩的区服不再和归档区服混在一起。归档区服数据一行不删、收益照常统计。 */
+    const activeServers = servers.filter(function(sv){ return sv.archived !== true; });
+    const archivedServers = servers.filter(function(sv){ return sv.archived === true; });
 
     /* ===== 区服 + 角色合并：区服可折叠，区内列角色 ===== */
-    const srvBlocks = servers.map(function(sv){
+    const renderSrvBlock = function(sv){
       const cs = d.chars.filter(function(c){ return c.serverId === sv.id; })
         .slice().sort(function(a,b){ return String(a.name).localeCompare(String(b.name), 'zh'); });
       const days = dayCount(sv.openDate);
@@ -11068,7 +11089,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
         + '<button data-op="addChar" data-id="' + sv.id + '">+ 角色</button>'
         + '</div>';
       return subGroup('srv_' + sv.id, head, srvOps + '<div class="scroll">' + charTable + '</div>' + priceBlock);
-    }).join('') || '<div class="empty">还没有区服。点「+ 区服」建一个。</div>';
+    };
+    const srvBlocks = activeServers.map(renderSrvBlock).join('')
+      || (archivedServers.length ? '' : '<div class="empty">还没有区服。点「+ 区服」建一个。</div>');
+    /* 归档区服各自仍是一个 subGroup，外面再套一个默认收起的总面板 */
+    const archivedBlocksHtml = archivedServers.length
+      ? archivedServers.map(renderSrvBlock).join('')
+      : '';
 
     /* ===== 账号按 group 分组：组做可折叠标题，组内列账号 ===== */
     const accIdx = {};
@@ -11132,6 +11159,9 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       return '<option value="' + esc(c.id) + '">' + esc(c.name)
         + (ac ? '（' + esc(ac.name) + '）' : ' · 未绑账号') + '</option>';
     }).join('');
+    /* r240：在线小时向上取整保留 1 位小数（仅显示）；耗点 = ceil(原始小时×6)，与 MZPoints.balance 同口径，
+       不保留小数。注意用原始小时算耗点，不用显示值，避免 16.68 显示 16.7 后多扣 1 点。 */
+    const ceil1 = function(h){ return (Math.ceil((Number(h) || 0) * 10) / 10).toFixed(1); };
     const seRowsHtml = seRows.length ? seRows.map(function(s){
       const ch = charOf(d, s.charId);
       const ac = ch && accountOf(d, ch.accountId);
@@ -11139,8 +11169,8 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       return '<tr><td>' + esc(s.at||'—') + '</td>'
         + '<td>' + esc(ch ? ch.name : '（角色已删）') + '</td>'
         + '<td>' + esc(ac ? ac.name : '—') + '</td>'
-        + '<td class="r">' + hrs + '</td>'
-        + '<td class="r gold">' + (hrs * 6) + '</td>'
+        + '<td class="r">' + ceil1(hrs) + '</td>'
+        + '<td class="r gold">' + Math.ceil(hrs * 6) + '</td>'
         + '<td><button data-op="delSession" data-id="' + esc(s.id) + '">删</button></td></tr>';
     }).join('') : '<tr><td colspan="6" class="empty">还没有在线记录</td></tr>';
     const seTable = '<table class="as-tab"><thead><tr>'
@@ -11156,9 +11186,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       + '<div class="scroll" style="margin-top:8px">' + seTable + '</div>';
 
     box.innerHTML =
-      sec('servers', '区服与角色', servers.length, srvBlocks)
+      sec('servers', '区服与角色', activeServers.length, srvBlocks)
+      + (archivedServers.length
+          ? sec('archived', '已归档区服 <span class="tag">已停玩 · 数据只读保留</span>',
+                archivedServers.length, archivedBlocksHtml, true)
+          : '')
       + sec('accounts', '账号', d.accounts.length, accBlocks)
-      +       sec('sessions', '在线记录', seRows.length, seForm);
+      + sec('sessions', '在线记录', seRows.length, seForm);
   }
   window.asRender = render;   /* r194：供自检/外部联动触发重绘 */
 
@@ -11279,17 +11313,35 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
     });
     rows.sort(function(a,b){ return Number(b.end||0) - Number(a.end||0); });
     let html = '<div class="lg-note" style="margin-bottom:8px">' + esc(c.name)
-      + ' · 共 ' + rows.length + ' 段 · 累计 ' + totalH.toFixed(2) + ' 小时 · 点卡 ¥ ' + totalCost.toFixed(2) + '</div>';
-    html += '<div class="scroll" style="max-height:320px"><table class="as-tab"><thead><tr>'
+      + ' · 在线 ' + rows.length + ' 段 · 累计 ' + totalH.toFixed(2) + ' 小时 · 在线点卡 ¥ ' + totalCost.toFixed(2) + '</div>';
+    html += '<div class="scroll" style="max-height:280px"><table class="as-tab"><thead><tr>'
       + '<th>区服</th><th>开始</th><th>结束</th><th class="r">小时</th><th class="r">点卡(元)</th><th>来源</th>'
       + '</tr></thead><tbody>';
     html += rows.length ? rows.map(function(x){
       return '<tr><td>' + esc(x.server) + '</td><td>' + fmtTs(x.start) + '</td><td>' + fmtTs(x.end)
         + '</td><td class="r">' + x.hours.toFixed(2) + '</td><td class="r">' + x.cost.toFixed(2)
         + '</td><td class="sm">' + (x.guess ? '历史归角色' : '在线段') + '</td></tr>';
-    }).join('') : '<tr><td colspan="6" class="empty">还没有这个角色的点卡消费记录</td></tr>';
+    }).join('') : '<tr><td colspan="6" class="empty">还没有这个角色的在线段</td></tr>';
     html += '</tbody></table></div>'
-      + '<div class="lg-note" style="margin-top:8px">按 0.6 元/号·小时计算；同一段多人在线时每人各计自己的时长。数据来自挂机体活的轮次，不在模板里重复显示。</div>';
+      + '<div class="lg-note" style="margin-top:6px">在线段按 0.6 元/号·小时计算，来自挂机体活轮次。</div>';
+    /* r239：手动对账差额——按角色所属账号取 adjusts，独立成段，不与在线段相加（避免双扣） */
+    if(c.accountId && window.MZPoints){
+      const adjs = window.MZPoints.all('adjusts').filter(function(x){ return x && x.accountId === c.accountId; })
+        .sort(function(a,b){ return String(b.at||'').localeCompare(String(a.at||'')); });
+      let adjSum = 0;
+      adjs.forEach(function(x){ adjSum += (Number(x.yuan) || 0); });
+      html += '<div class="cap" style="margin:12px 0 6px">手动对账差额 <span class="tag ok">账号级 · '+ adjs.length +' 笔 · ¥ ' + adjSum.toFixed(2) + '</span></div>';
+      html += '<div class="scroll" style="max-height:220px"><table class="as-tab"><thead><tr>'
+        + '<th>日期</th><th class="r">校准前</th><th class="r">校准后</th><th class="r">差额点数</th><th class="r">金额(元)</th><th>说明</th>'
+        + '</tr></thead><tbody>';
+      html += adjs.length ? adjs.map(function(x){
+        return '<tr><td>' + esc(x.at||'—') + '</td><td class="r">' + (Number(x.before)||0)
+          + '</td><td class="r">' + (Number(x.after)||0) + '</td><td class="r">' + (Number(x.diff)||0)
+          + '</td><td class="r">' + (Number(x.yuan)||0).toFixed(2) + '</td><td class="sm">' + esc(x.note||'—') + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="empty">还没有对账差额记录（改点数时若实际少于系统，会自动生成）</td></tr>';
+      html += '</tbody></table></div>'
+        + '<div class="lg-note" style="margin-top:6px">差额是「系统点数 → 实际点数」减少的部分（如游戏内消费/抢绿通），已由改点数吸收进新余额，这里只作留痕，不再从余额重复扣减。</div>';
+    }
     open('点卡消费 · ' + c.name, html, null);
     const cancelBtn = $('as_cancel'); if(cancelBtn) cancelBtn.textContent = '关闭';
     const box = $('as_mask').querySelector('.box'); if(box) box.style.width = 'min(900px,94vw)';
@@ -11618,20 +11670,63 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
     if(op === 'calibPoint'){
       const a = accountOf(d, id);
       if(!a) return;
+      /* r239：账号下有角色正在挂机计时（charTimers start&&!end）时禁止对账——
+         在线时余额实时变动，此刻校准会把还没收口的在线时长算进差额，导致错账。 */
+      const myChars = d.chars.filter(function(c){ return c.accountId === a.id; }).map(function(c){ return String(c.id); });
+      let onlineNames = [];
+      try{
+        const pages = (window.SYPages ? SYPages.load().pages : []) || [];
+        pages.forEach(function(p){
+          ((p && p.charTimers) || []).forEach(function(t){
+            if(t && t.start && !t.end && myChars.indexOf(String(t.id)) >= 0){
+              const c = charOf(d, t.id);
+              onlineNames.push(c ? c.name : (t.name || t.id));
+            }
+          });
+        });
+      }catch(e){}
+      if(onlineNames.length){
+        $('as_msg').textContent = '不能改点数：' + a.name + ' 下有角色在线（' + onlineNames.join('、') + '），请先全部下线再对账';
+        return;
+      }
       const cur = window.MZPoints ? window.MZPoints.balance(a.id) : 0;
       open('改点数 · ' + a.name,
-        '<div class="f"><label>账号实际剩余点数</label><input id="f_points" type="number" step="1" min="0" value="' + cur + '"></div>'
-        + '<div class="f"><span class="hint">直接填账号现在实际剩多少点，填完余额就是这个数（不用记在线、不用算消耗）。之后买点卡按 1 元 = 10 点自动增加；若同时记了在线，会按 1 小时 6 点从本日起扣。</span></div>',
+        '<div class="f"><label>系统记录点数</label><span class="hint">' + cur + ' 点（按校准+充值−在线算出）</span></div>'
+        + '<div class="f"><label>账号实际剩余</label><input id="f_points" type="number" step="1" min="0" value="' + cur + '"></div>'
+        + '<div class="f"><label>差额说明</label><input id="f_adj_note" placeholder="选填，例：抢绿通 / 游戏内消费"></div>'
+        + '<div class="f"><span class="hint" id="f_adj_hint"></span></div>'
+        + '<div class="f"><span class="hint">填完点「保存」，若实际比系统少，会自动生成一条对账差额记录（进角色「消费」明细）；差值只留痕、不再重复扣点——新填的点数已是消费后的真实余额。</span></div>',
         function(){
           const p = Number($('f_points').value);
           if(!isFinite(p) || p < 0){ $('as_msg').textContent = '点数不能为负'; return false; }
           if(!window.MZPoints || !window.MZPoints.addCalib(a.id, todayStr2(), p)){
             $('as_msg').textContent = '改点数失败'; return false;
           }
+          /* r239：差额留痕（不参与 balance）。实际少于系统 → 生成一条消费记录 */
+          const note = (($('f_adj_note') || {}).value || '').trim();
+          let adjMsg = '';
+          if(cur > p && window.MZPoints.addAdjust){
+            const dpts = Math.ceil(cur - p), dyuan = Math.round(dpts / 10 * 100) / 100;
+            if(window.MZPoints.addAdjust(a.id, todayStr2(), cur, p, note))
+              adjMsg = '，已记对账差额 ' + dpts + ' 点（¥' + dyuan.toFixed(2) + '）';
+          }
           render();
-          $('as_msg').textContent = '已改 ' + a.name + ' 点数：' + p + ' 点';
+          $('as_msg').textContent = '已改 ' + a.name + ' 点数：' + p + ' 点' + adjMsg;
           return true;
         });
+      /* 实时差额提示 */
+      const pin = $('f_points'), hint = $('f_adj_hint');
+      if(pin && hint){
+        const upd = function(){
+          const v = Number(pin.value);
+          if(!isFinite(v)){ hint.textContent = ''; return; }
+          const diff = Math.ceil(cur - v);
+          hint.textContent = diff > 0
+            ? '系统 '+cur+' → 实际 '+v+'：少 '+diff+' 点（¥'+(Math.round(diff/10*100)/100).toFixed(2)+'），将记为对账差额'
+            : (diff < 0 ? '实际比系统多 '+(-diff)+' 点（可能是漏记充值，请核对）' : '与系统记录一致，不生成差额记录');
+        };
+        pin.addEventListener('input', upd); upd();
+      }
       return;
     }
     if(op === 'addSession'){
@@ -11645,7 +11740,7 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
         return;
       }
       render();
-      $('as_msg').textContent = '已记 ' + hrs + ' 小时，扣 ' + (hrs * 6) + ' 点';
+      $('as_msg').textContent = '已记 ' + (Math.ceil(hrs * 10) / 10).toFixed(1) + ' 小时，扣 ' + Math.ceil(hrs * 6) + ' 点';
       return;
     }
     if(op === 'delSession'){

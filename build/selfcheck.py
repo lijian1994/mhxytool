@@ -1092,6 +1092,100 @@ def main():
         check("资产 r238：区服收益按成交net归集、点卡投入按充值归区(跨区账号不瞎摊)、净收益=到手-投入",
               _ok, r)
 
+        # 8R3) r240：在线记录表——耗点 ceil(小时*6) 不留小数，小时向上取整保留 1 位
+        r = t.ev(r"""(function(){
+          try{
+            var a=MZ3.read('assets')||{};
+            a.servers=[{id:'sv_h',name:'H区'}];
+            a.chars=[{id:'ch_h',name:'H号',serverId:'sv_h',accountId:'ah'}];
+            a.accounts=[{id:'ah',name:'AH'}];
+            MZ3.write('assets',a);
+            MZ3.write('sessions',[
+              {id:'s1',charId:'ch_h',at:'2026-12-17',hours:16.785},  // 耗点 ceil(100.71)=101；小时 16.8
+              {id:'s2',charId:'ch_h',at:'2026-12-16',hours:2.2}      // 耗点 ceil(13.2)=14；小时 2.2
+            ]);
+            var tab=document.querySelector('#tabs button[data-t="assets"]'); if(tab)tab.click();
+            window.__assets.render();
+            var tb=document.querySelector('#assets div:nth-of-type(2) > div:nth-of-type(3) > table:nth-of-type(1) > tbody');
+            if(!tb) return {err:'no tbody'};
+            var rows=Array.prototype.map.call(tb.querySelectorAll('tr'),function(tr){
+              return Array.prototype.map.call(tr.querySelectorAll('td'),function(td){return td.textContent.trim();});
+            }).filter(function(x){return x.length===6;});
+            return {rows:rows};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _rows = r.get("rows") if isinstance(r, dict) else []
+        _r1 = next((x for x in _rows if x and x[0] == '2026-12-17'), None)
+        _r2 = next((x for x in _rows if x and x[0] == '2026-12-16'), None)
+        _ok = (r and not r.get("err") and _r1 and _r2
+               and _r1[3] == '16.8' and _r1[4] == '101'
+               and _r2[3] == '2.2' and _r2[4] == '14')
+        check("资产 r240：在线记录耗点 ceil 不留小数、小时向上取整保留一位",
+              _ok, r)
+
+        # 8R4) r239：改点数自动生成对账差额留痕（不参与 balance）+ 账号在线时禁止改
+        r = t.ev(r"""(function(){
+          try{
+            /* 构造账号 + 校准 1000 点，实际改成 800 点 => 差额 200 点=¥20 */
+            var a=MZ3.read('assets')||{};
+            a.accounts=[{id:'ac_z',name:'Z账号'}];
+            a.chars=[{id:'cz',name:'Z号',serverId:'sv_z',accountId:'ac_z'}];
+            MZ3.write('assets',a);
+            MZ3.write('calibs',[{id:'cz_cal',accountId:'ac_z',at:'2020-01-01',points:1000}]);
+            MZ3.write('topups',[]); MZ3.write('sessions',[]); MZ3.write('adjusts',[]);
+            var cur=MZPoints.balance('ac_z');
+            var ok1=MZPoints.addAdjust('ac_z','2026-12-17',cur,800,'抢绿通');
+            var adjs=MZPoints.all('adjusts');
+            var balAfter=MZPoints.balance('ac_z');  // 加差额后余额必须仍是 calib 的 1000，不受影响
+            var okNeg=MZPoints.addAdjust('ac_z','2026-12-17',800,1000,'补录'); // 差额为负不记
+            /* 在线拦截：让 cz 上线 */
+            var dd=SYPages.load(); dd.pages.forEach(function(pg){pg.charTimers=[];});
+            if(!dd.pages.length) dd.pages.push(SYPages.blankPage({serverId:'sv_z'}));
+            var p=dd.pages[0]; p.charTimers=[]; SYPages.save(); SYPages.setActive(p.id);
+            window.__syTimer.startChar('cz');
+            var on=(SYPages.active().charTimers||[]).some(function(t){return t.id==='cz'&&t.start&&!t.end;});
+            return {cur:cur,ok1:ok1,n:adjs.length,diff:adjs[0]&&adjs[0].diff,
+                    yuan:adjs[0]&&adjs[0].yuan,note:adjs[0]&&adjs[0].note,
+                    balAfter:balAfter,okNeg:okNeg,on:on};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _ok = (r and not r.get("err")
+               and r.get("cur") == 1000 and r.get("ok1") is True
+               and r.get("n") == 1 and r.get("diff") == 200 and r.get("yuan") == 20
+               and r.get("note") == '抢绿通' and r.get("balAfter") == 1000
+               and r.get("okNeg") is False and r.get("on") is True)
+        check("资产 r239：对账差额留痕不参与余额、差额为负不记、账号在线可被判定禁止改",
+              _ok, r)
+
+        # 8R5) r241：归档区服单独进折叠面板，默认收起；活跃区服留在主面板
+        r = t.ev(r"""(function(){
+          try{
+            var a=MZ3.read('assets')||{};
+            a.servers=[{id:'sv_live',name:'活跃区'},{id:'sv_old',name:'归档区A',archived:true},
+                       {id:'sv_old2',name:'归档区B',archived:true}];
+            a.chars=[]; a.accounts=[];
+            MZ3.write('assets',a);
+            var tab=document.querySelector('#tabs button[data-t="assets"]'); if(tab)tab.click();
+            window.__assets.render();
+            var arch=document.querySelector('#as_body .as-sec[data-sec="archived"]');
+            var main=document.querySelector('#as_body .as-sec[data-sec="servers"]');
+            var archText=arch?arch.textContent:'';
+            var mainText=main?main.textContent:'';
+            return {hasArch:!!arch,archCollapsed:arch?arch.classList.contains('collapsed'):false,
+                    archHasA:archText.indexOf('归档区A')>=0,archHasB:archText.indexOf('归档区B')>=0,
+                    mainHasLive:mainText.indexOf('活跃区')>=0,
+                    mainHasOld:mainText.indexOf('归档区A')>=0,
+                    mainCount:main?main.querySelector('.cnt').textContent:''};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _ok = (r and not r.get("err")
+               and r.get("hasArch") is True and r.get("archCollapsed") is True
+               and r.get("archHasA") and r.get("archHasB")
+               and r.get("mainHasLive") and not r.get("mainHasOld")
+               and r.get("mainCount") == '（1）')
+        check("资产 r241：归档区服进独立折叠面板(默认收起)，活跃区服留主面板",
+              _ok, r)
+
         # 8S) r232：点卡/收支账引用的老角色也算活跃，空机器首次拉取不被墓碑误删
         r = t.ev(r"""(function(){
           try{
