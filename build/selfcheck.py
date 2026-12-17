@@ -1042,6 +1042,52 @@ def main():
         check("解耦 r236：家具页按数量×区服单价算收益（不计算成本）+ 全 0 拒绝写入",
               _ok, r)
 
+        # 8R2) r237：资产页区服累计收益——按区归集成交 net、点卡成本 ceil(hours*6)/10、净收益估算
+        r = t.ev(r"""(function(){
+          try{
+            var a=MZ3.read('assets')||{};
+            a.servers=[{id:'sv_a',name:'A区',archived:true},{id:'sv_b',name:'B区'}];
+            a.chars=[{id:'ca',name:'A号',serverId:'sv_a',accountId:'aa'},
+                     {id:'cb',name:'B号',serverId:'sv_b',accountId:'ab'}];
+            a.accounts=[{id:'aa',name:'AA'},{id:'ab',name:'AB'}];
+            MZ3.write('assets',a);
+            MZ3.write('ledger',{
+              sales:[
+                {id:'l1',serverId:'sv_a',charId:'ca',net:100,soldAt:'2026-12-01T10:00'},
+                {id:'l2',serverId:'sv_a',charId:'ca',net:50,soldAt:'2026-12-02T10:00'},
+                {id:'l3',serverId:'sv_a',charId:'ca',net:999,soldAt:'2026-12-03'},   // 未成交(无时分)不计
+                {id:'l4',serverId:'sv_b',charId:'cb',net:30,soldAt:'2026-12-01T10:00'}
+              ],withdrawals:[],misc:[]});
+            MZ3.write('sessions',[
+              {id:'s1',charId:'ca',hours:2.2},   // ceil(13.2)=14 点
+              {id:'s2',charId:'ca',hours:0.5},   // ceil(3)=3 点  => A 共 17 点 = 1.7 元
+              {id:'s3',charId:'cb',hours:1.1}    // ceil(6.6)=7 点 => B 0.7 元
+            ]);
+            var pa=window.__srvProfit(a,a.servers[0]);
+            var pb=window.__srvProfit(a,a.servers[1]);
+            // 渲染检查：切到资产页并强制重渲染，A区标题条存在且含三数
+            var tab=document.querySelector('#tabs button[data-t="assets"]'); if(tab)tab.click();
+            window.__assets.render();
+            var contents=document.getElementById('as_body').innerHTML;
+            return {pa:pa,pb:pb,
+                    hasA:contents.indexOf('本区累计收益')>=0,
+                    hasIncome:contents.indexOf('150.00')>=0,
+                    hasCost:contents.indexOf('1.70')>=0,
+                    hasNet:contents.indexOf('148.30')>=0};
+          }catch(e){ return {err:String(e&&e.stack||e)}; }
+        })()""")
+        _pa = r.get("pa") if isinstance(r, dict) else None
+        _pb = r.get("pb") if isinstance(r, dict) else None
+        _ok = (r and not r.get("err")
+               and _pa and _pa.get("income") == 150 and _pa.get("cnt") == 2
+               and _pa.get("pts") == 17 and abs(_pa.get("cost") - 1.7) < 1e-6
+               and abs(_pa.get("net") - 148.3) < 1e-6
+               and _pb and _pb.get("income") == 30 and _pb.get("pts") == 7
+               and abs(_pb.get("net") - 29.3) < 1e-6
+               and r.get("hasA") and r.get("hasIncome") and r.get("hasCost") and r.get("hasNet"))
+        check("资产 r237：区服累计收益按成交net归集、点卡成本按角色反查区服(ceil小时*6/10)、估算净收益",
+              _ok, r)
+
         # 8S) r232：点卡/收支账引用的老角色也算活跃，空机器首次拉取不被墓碑误删
         r = t.ev(r"""(function(){
           try{

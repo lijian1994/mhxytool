@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r236</div>
+        <div class="ver">V5.4 · r237</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -5855,6 +5855,18 @@ window.SYPages = (function(){
 #assets .as-sub{margin:0 0 9px;border:1px solid var(--line);border-radius:9px;background:#12182a;overflow:hidden}
 #assets .as-sub>.as-cap{margin:0;padding:8px 11px;background:#1b2440;display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:#e8c37a}
 #assets .as-sub>.as-cap .sm{color:#8b96b8;font-size:11px;font-weight:400}
+/* r237：区服累计收益条——独立占满一行，三个数字等权排开，不挤原区服信息 */
+#assets .as-profit{flex:1 1 100%;display:flex;gap:9px;align-items:center;flex-wrap:wrap;
+  margin:5px 0 1px;padding:6px 10px;border:1px solid #3d486e;border-radius:8px;
+  background:rgba(111,143,245,.06);font-weight:400}
+#assets .as-profit .pg{color:#9fb0d8;font-size:11px;font-weight:700}
+#assets .as-profit .pi,#assets .as-profit .pc,#assets .as-profit .pn{
+  display:inline-flex;align-items:baseline;gap:5px;font-size:11.5px;color:#8b96b8}
+#assets .as-profit b{font-variant-numeric:tabular-nums;font-size:13px;color:#e6ecff}
+#assets .as-profit .pi b{color:#66d99a}
+#assets .as-profit .pc b{color:#ff9b8b}
+#assets .as-profit .pn b{color:var(--gold)}
+#assets .as-profit i{font-style:normal;font-size:10px;color:#6f7a99}
 #assets .as-sub>.as-body{padding:9px 11px}
 #assets .as-sub.collapsed>.as-body{display:none}
 #assets .as-sub.collapsed>.as-cap .caret{transform:rotate(-90deg)}
@@ -10853,6 +10865,31 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
   function save(d){ MZ3.write(KEY, d); }
   function nid(d, p){ const id = p + (d.seq++); save(d); return id; }
 
+  /* r237：单区收益（累计、只读）。
+     卖货到手 = 该区 sales 中已成交（MZSaleTime.isSold，与账单页同口径）的 net 之和；
+     点卡成本 = 该区角色对应的点卡 sessions 按每条 ceil(hours*6) 点、10点=1元估算；
+     净收益 = 卖货到手 − 点卡成本，标注「估算」。归档区照常统计，新区零值不隐藏。
+     跨区账号的点卡按角色所属区归集——sessions 自带 charId，不需要按账号摊。 */
+  function srvProfit(d, sv){
+    const isSold = function(r){ return !!(window.MZSaleTime && window.MZSaleTime.isSold(r)); };
+    const L = MZ3.read('ledger') || {};
+    let income = 0, cnt = 0;
+    (L.sales || []).forEach(function(r){
+      if(r && r.serverId === sv.id && isSold(r)){
+        income += (Number(r.net) || 0); cnt++;
+      }
+    });
+    const charIds = {};
+    (d.chars || []).forEach(function(c){ if(c.serverId === sv.id) charIds[c.id] = 1; });
+    let pts = 0;
+    (window.MZPoints ? window.MZPoints.all('sessions') : (MZ3.read('sessions') || [])).forEach(function(x){
+      if(x && charIds[x.charId]) pts += Math.ceil((Number(x.hours) || 0) * 6);
+    });
+    const cost = pts / 10;
+    return { income:income, cnt:cnt, pts:pts, cost:cost, net:income - cost };
+  }
+  window.__srvProfit = srvProfit;
+
   function serverOf(d, id){ return d.servers.find(function(x){ return x.id === id; }); }
   function accountOf(d, id){ return d.accounts.find(function(x){ return x.id === id; }); }
   function charOf(d, id){ return d.chars.find(function(x){ return x.id === id; }); }
@@ -10953,12 +10990,21 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       const conv = p > 0
         ? '100元=' + (100 / p).toFixed(0) + '万两 · 3000万两=' + (3000 * p).toFixed(2) + '元'
         : '';
+      /* r237：单区累计收益三数——卖货到手 / 点卡成本(估算) / 净收益(估算)，独立一行不挤标题 */
+      const pf = srvProfit(d, sv);
+      const profitLine = '<div class="as-profit">'
+        + '<span class="pg">本区累计收益</span>'
+        + '<span class="pi">卖货到手 <b>¥ ' + f2(pf.income) + '</b><i>' + pf.cnt + ' 笔成交</i></span>'
+        + '<span class="pc">点卡成本 <b>¥ ' + f2(pf.cost) + '</b><i>估算 · ' + pf.pts + ' 点</i></span>'
+        + '<span class="pn">净收益 <b>¥ ' + f2(pf.net) + '</b><i>估算</i></span>'
+        + '</div>';
       const head = '<b>' + esc(sv.name) + '</b>'
         + '<span class="cnt">角色 ' + cs.length + ' · 手动金价 <span style="color:#e8c37a">' + priceText(p) + ' 元/万两</span>'
         + ' · 上次成交金价 <span style="color:#9fb0ff">' + (dealp > 0 ? priceText(dealp) + ' 元/万两' : '—') + '</span>'
         + (days === null ? '' : ' · 开服 ' + days + ' 天') + ' · ' + ageGroup(sv.openDate) + syTag
         + (sv.archived === true ? ' · <span style="color:#ff8b8b">已归档</span>' : '') + '</span>'
-        + (conv ? '<span class="sm" style="font-weight:400">' + conv + '</span>' : '');
+        + (conv ? '<span class="sm" style="font-weight:400">' + conv + '</span>' : '')
+        + profitLine;
       /* r229：区内角色按账号分组——顺序与「账号列表」（group 优先、组内按加入顺序）一致，
          同账号角色挨在一起，未绑定账号的角色排最后。 */
       const accOrder = {};
