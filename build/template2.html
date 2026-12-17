@@ -850,7 +850,7 @@ window.MZPoints = (function(){
         <div class="ico">建</div>
         <div><b>小建哥的工具箱</b> <span>· 单机版</span></div>
         <div class="sp"></div>
-        <div class="ver">V5.4 · r237</div>
+        <div class="ver">V5.4 · r238</div>
         <button class="btn gray" id="annoBtn" title="标注模式：点页面任意位置，写一句直接转成待办任务">✏️ 标注</button>
         <button class="btn gray" id="calcBtn" style="padding:4px 11px;font-size:12px;margin-left:2px">🧮 计算器</button>
         <div class="dots"><i></i><i></i><i></i></div>
@@ -10865,11 +10865,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
   function save(d){ MZ3.write(KEY, d); }
   function nid(d, p){ const id = p + (d.seq++); save(d); return id; }
 
-  /* r237：单区收益（累计、只读）。
+  /* r238：单区收益（累计、只读）。
      卖货到手 = 该区 sales 中已成交（MZSaleTime.isSold，与账单页同口径）的 net 之和；
-     点卡成本 = 该区角色对应的点卡 sessions 按每条 ceil(hours*6) 点、10点=1元估算；
-     净收益 = 卖货到手 − 点卡成本，标注「估算」。归档区照常统计，新区零值不隐藏。
-     跨区账号的点卡按角色所属区归集——sessions 自带 charId，不需要按账号摊。 */
+     点卡投入 = 该区充进账号的钱（topups.amount，1元=10点）——用户口径：投了多少钱算成本，
+       不看是否已消耗。无与伦比这种刚充完还没上线的区也能正确显示投入。
+     归区规则：topup 有 charId 优先按角色所属区；否则按账号反查——该账号角色只属一个区
+       才算到那个区，账号跨多区又不带 charId 的不瞎摊（避免把北京的钱算进无与伦比）。
+     净收益 = 卖货到手 − 点卡投入。archive 区照常统计，新区零值不隐藏。 */
   function srvProfit(d, sv){
     const isSold = function(r){ return !!(window.MZSaleTime && window.MZSaleTime.isSold(r)); };
     const L = MZ3.read('ledger') || {};
@@ -10879,14 +10881,24 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
         income += (Number(r.net) || 0); cnt++;
       }
     });
-    const charIds = {};
-    (d.chars || []).forEach(function(c){ if(c.serverId === sv.id) charIds[c.id] = 1; });
-    let pts = 0;
-    (window.MZPoints ? window.MZPoints.all('sessions') : (MZ3.read('sessions') || [])).forEach(function(x){
-      if(x && charIds[x.charId]) pts += Math.ceil((Number(x.hours) || 0) * 6);
+    /* 角色 id → 区服；账号 id → 区服集合（跨多区标记 null，不参与按账号归集） */
+    const charSrv = {}, accSrv = {}, accMulti = {};
+    (d.chars || []).forEach(function(c){
+      if(c.id) charSrv[c.id] = c.serverId;
+      const a = c.accountId;
+      if(!a) return;
+      if(accSrv[a] === undefined) accSrv[a] = c.serverId;
+      else if(accSrv[a] !== c.serverId) accMulti[a] = 1;
     });
-    const cost = pts / 10;
-    return { income:income, cnt:cnt, pts:pts, cost:cost, net:income - cost };
+    let invest = 0, topupCnt = 0, skipped = 0;
+    (MZ3.read('topups') || []).forEach(function(x){
+      let sid = x.charId ? charSrv[x.charId] : '';
+      if(!sid && x.accountId && !accMulti[x.accountId]) sid = accSrv[x.accountId];
+      if(!sid){ skipped++; return; }
+      if(sid === sv.id){ invest += (Number(x.amount) || 0); topupCnt++; }
+    });
+    return { income:income, cnt:cnt, invest:invest, topupCnt:topupCnt,
+             skipped:skipped, net:income - invest };
   }
   window.__srvProfit = srvProfit;
 
@@ -10990,13 +11002,13 @@ setTimeout(function(){ try{ document.body.classList.add('app-ready'); }catch(e){
       const conv = p > 0
         ? '100元=' + (100 / p).toFixed(0) + '万两 · 3000万两=' + (3000 * p).toFixed(2) + '元'
         : '';
-      /* r237：单区累计收益三数——卖货到手 / 点卡成本(估算) / 净收益(估算)，独立一行不挤标题 */
+      /* r238：单区累计收益三数——卖货到手 / 点卡投入(充值) / 净收益，独立一行不挤标题 */
       const pf = srvProfit(d, sv);
       const profitLine = '<div class="as-profit">'
         + '<span class="pg">本区累计收益</span>'
         + '<span class="pi">卖货到手 <b>¥ ' + f2(pf.income) + '</b><i>' + pf.cnt + ' 笔成交</i></span>'
-        + '<span class="pc">点卡成本 <b>¥ ' + f2(pf.cost) + '</b><i>估算 · ' + pf.pts + ' 点</i></span>'
-        + '<span class="pn">净收益 <b>¥ ' + f2(pf.net) + '</b><i>估算</i></span>'
+        + '<span class="pc">点卡投入 <b>¥ ' + f2(pf.invest) + '</b><i>充值 · ' + pf.topupCnt + ' 笔</i></span>'
+        + '<span class="pn">净收益 <b>¥ ' + f2(pf.net) + '</b><i>到手−投入</i></span>'
         + '</div>';
       const head = '<b>' + esc(sv.name) + '</b>'
         + '<span class="cnt">角色 ' + cs.length + ' · 手动金价 <span style="color:#e8c37a">' + priceText(p) + ' 元/万两</span>'
